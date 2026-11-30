@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/giantswarm/mcp-toolkit/tooldesc"
+	tooldescmcpgo "github.com/giantswarm/mcp-toolkit/tooldesc/mcpgo"
 	"github.com/mark3labs/mcp-go/mcp"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 	"golang.org/x/oauth2"
@@ -43,7 +43,7 @@ type ProvidersResult struct {
 // addProviderTools registers list_providers.
 func addProviderTools(s *mcpserver.MCPServer, instances []provider.Instance, grants muster.Grants) {
 	s.AddTool(mcp.NewTool("list_providers",
-		tooldesc.Describe("List the installation's workspace providers, each with its kind and whether you granted its App in muster.",
+		tooldescmcpgo.Describe("List the installation's workspace providers, each with its kind and whether you granted its App in muster.",
 			"With its host and the account you are signed in as on each connected one. muster is the one place your provider sign-in lives; a sign-in the provider refuses shows as not connected."),
 		readOnly(),
 		mcp.WithOpenWorldHintAnnotation(true),
@@ -117,7 +117,7 @@ type OwnersResult struct {
 // addOwnersTool registers list_owners.
 func addOwnersTool(s *mcpserver.MCPServer, store *workspace.Store, instances []provider.Instance, grants muster.Grants) {
 	s.AddTool(mcp.NewTool("list_owners",
-		tooldesc.Describe("List the owners you reach on a provider instance, which a workspace's source picks repositories from.",
+		tooldescmcpgo.Describe("List the owners you reach on a provider instance, which a workspace's source picks repositories from.",
 			"The organizations, groups and user account, fetched with your own sign-in and sorted by name; without your grant of the provider's App, how to grant it."),
 		mcp.WithInputSchema[OwnersInput](),
 		readOnly(),

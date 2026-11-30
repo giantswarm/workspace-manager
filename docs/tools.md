@@ -329,6 +329,10 @@ Filtered by language, topics, archived and forks; each with language, topics, la
       ],
       "description": "true: only forks; false: none; unset: both"
     },
+    "page": {
+      "type": "integer",
+      "description": "The page, from 1 (the default)"
+    },
     "pageSize": {
       "type": "integer",
       "description": "Repositories per page: 50 by default, at most 200"
@@ -494,6 +498,10 @@ Paged, each repository with language, topics, last push and why it is in; also w
     "search": {
       "type": "string",
       "description": "Only selected repositories whose owner/name contains this, ignoring case"
+    },
+    "page": {
+      "type": "integer",
+      "description": "The page, from 1 (the default)"
     },
     "pageSize": {
       "type": "integer",

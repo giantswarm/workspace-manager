@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/giantswarm/mcp-toolkit/tooldesc"
+	tooldescmcpgo "github.com/giantswarm/mcp-toolkit/tooldesc/mcpgo"
 	"github.com/mark3labs/mcp-go/mcp"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 
@@ -140,7 +140,7 @@ type selectionTools struct {
 
 func addSelectionTools(s *mcpserver.MCPServer, t *selectionTools) {
 	s.AddTool(mcp.NewTool("list_repositories",
-		tooldesc.Describe("List one owner's repositories on a provider instance for a workspace's picker: searched by name, filtered and paged.",
+		tooldescmcpgo.Describe("List one owner's repositories on a provider instance for a workspace's picker: searched by name, filtered and paged.",
 			"Filtered by language, topics, archived and forks; each with language, topics, last push and size, from the provider's cached listing; "+
 				"with how many of the owner's repositories carry each language and topic, and any topic at all; "+
 				"it says nothing about your own access to them."),
@@ -169,7 +169,7 @@ func addSelectionTools(s *mcpserver.MCPServer, t *selectionTools) {
 	})
 
 	s.AddTool(mcp.NewTool("preview_workspace",
-		tooldesc.Describe("Preview the repositories a workspace selects now, an existing one or a draft, and its estimated volume size.",
+		tooldescmcpgo.Describe("Preview the repositories a workspace selects now, an existing one or a draft, and its estimated volume size.",
 			"Paged, each repository with language, topics, last push and why it is in; "+
 				"also what the exclusions and the archived and fork rules left out. Writes nothing and says nothing about your own access to the repositories."),
 		mcp.WithInputSchema[PreviewInput](),
