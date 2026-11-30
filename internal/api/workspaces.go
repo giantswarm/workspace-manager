@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/giantswarm/mcp-toolkit/tooldesc"
+	tooldescmcpgo "github.com/giantswarm/mcp-toolkit/tooldesc/mcpgo"
 	"github.com/mark3labs/mcp-go/mcp"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -242,7 +242,7 @@ func addWorkspaceTools(s *mcpserver.MCPServer, t *workspaceTools) {
 	nameArg := mcp.WithString("workspace", mcp.Required(), mcp.Description("The workspace's name"))
 
 	s.AddTool(mcp.NewTool("list_workspaces",
-		tooldesc.Describe("List the workspaces of your Organizations: sources, last sync, repository count, volume and Session count.",
+		tooldescmcpgo.Describe("List the workspaces of your Organizations: sources, last sync, repository count, volume and Session count.",
 			"volume carries its CSI handle; storedBytes is what the volume stored at the last sync, grewFrom the size a provisioned share grew from then. "+
 				"organizations names every Organization you are a member of, with or without a workspace: where you may create one."),
 		mcp.WithString("organization", mcp.Description("Only this Organization's workspaces; you must be a member")),
@@ -276,7 +276,7 @@ func addWorkspaceTools(s *mcpserver.MCPServer, t *workspaceTools) {
 	})
 
 	s.AddTool(mcp.NewTool("get_workspace",
-		tooldesc.Describe("Get a workspace of your Organization: sources, last and running sync, mirrors, volume storage and Session directories.",
+		tooldescmcpgo.Describe("Get a workspace of your Organization: sources, last and running sync, mirrors, volume storage and Session directories.",
 			"The mirrors are the last sync's repositories with their sizes measured then; each Session directory comes with its size and cleanup date."),
 		nameArg,
 		readOnly(),
@@ -300,7 +300,7 @@ func addWorkspaceTools(s *mcpserver.MCPServer, t *workspaceTools) {
 	})
 
 	s.AddTool(mcp.NewTool("create_workspace",
-		tooldesc.Describe("Create a workspace of an Organization you are a member of; it syncs after the save.",
+		tooldescmcpgo.Describe("Create a workspace of an Organization you are a member of; it syncs after the save.",
 			"It syncs again when a Session starts on it and its last sync is older than the refresh threshold."),
 		mcp.WithInputSchema[CreateInput](),
 		mcp.WithDestructiveHintAnnotation(false),
@@ -332,7 +332,7 @@ func addWorkspaceTools(s *mcpserver.MCPServer, t *workspaceTools) {
 	})
 
 	s.AddTool(mcp.NewTool("update_workspace",
-		tooldesc.Describe("Change a workspace of your Organization: its sources, and its sizing when given.",
+		tooldescmcpgo.Describe("Change a workspace of your Organization: its sources, and its sizing when given.",
 			"Its Organization never changes. It syncs after the save, and again when a Session starts on it and its last sync is older than the refresh threshold."),
 		mcp.WithInputSchema[UpdateInput](),
 		mcp.WithDestructiveHintAnnotation(false),
@@ -371,7 +371,7 @@ func addWorkspaceTools(s *mcpserver.MCPServer, t *workspaceTools) {
 	})
 
 	s.AddTool(mcp.NewTool("delete_workspace",
-		tooldesc.Describe("Delete a workspace of your Organization: its sync stops and no new Session starts on it.",
+		tooldescmcpgo.Describe("Delete a workspace of your Organization: its sync stops and no new Session starts on it.",
 			"Returns the Sessions that still have a directory on its volume. "+
 				"On a workspace already being deleted, it runs the deletion cycle now: session directories found gone let the workspace and its volume go without waiting for the next cleanup date."),
 		nameArg,
@@ -406,7 +406,7 @@ func addWorkspaceTools(s *mcpserver.MCPServer, t *workspaceTools) {
 	})
 
 	s.AddTool(mcp.NewTool("sync_workspace",
-		tooldesc.Describe("Request a sync of a workspace of your Organization now: the controller fetches what changed in its sources.",
+		tooldescmcpgo.Describe("Request a sync of a workspace of your Organization now: the controller fetches what changed in its sources.",
 			"It grows the volume where its StorageClass provisions a size. Nothing changed costs no fetch; a request made while a sync runs is served after it. "+
 				"On a workspace being deleted it runs the deletion cycle now, which only cleans up the session directories. "+
 				"It returns a requestId; get_workspace names it in syncRequest, then activeSync, then lastSync, the requestIds of the cycle that served it. "+
