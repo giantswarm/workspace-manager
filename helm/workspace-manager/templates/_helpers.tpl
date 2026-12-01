@@ -70,8 +70,9 @@ The platform identity contract (global.identity), an empty dict when absent.
 {{- end }}
 
 {{/*
-Existing Secret with the Dex client secret: oauth.existingSecret, else the
-platform's global.identity.existingSecret, else the chart-rendered one.
+Existing Secret with the Dex client secret of the deprecated keys:
+oauth.existingSecret, else the platform's global.identity.existingSecret,
+else the chart-rendered one.
 */}}
 {{- define "workspace-manager.oauthSecretName" -}}
 {{- $g := include "workspace-manager.globalIdentity" . | fromJson -}}
@@ -79,55 +80,100 @@ platform's global.identity.existingSecret, else the chart-rendered one.
 {{- end }}
 
 {{/*
-Whether the chart renders its own OAuth Secret (no existing one named).
+Whether the chart renders its own OAuth Secret: the authorization server
+runs, and no oauth.authorizationServer.upstream.client.secretKeyRef or
+existing Secret is named.
 */}}
 {{- define "workspace-manager.oauthRendersSecret" -}}
 {{- $g := include "workspace-manager.globalIdentity" . | fromJson -}}
-{{- if and .Values.oauth.enabled (not .Values.oauth.existingSecret) (not (dig "existingSecret" "" $g)) }}true{{ end }}
+{{- $o := .Values.oauth -}}
+{{- if and $o.enabled $o.authorizationServer.enabled (not $o.authorizationServer.upstream.client.secretKeyRef.name) (not $o.existingSecret) (not (dig "existingSecret" "" $g)) }}true{{ end }}
 {{- end }}
 
 {{/*
-OAuth base URL: oauth.baseURL, else https://<fullname>.<global.domain>.
+The OAuth settings the Deployment renders, as JSON. Each comes from the
+shared layout (oauth.resourceServer, oauth.authorizationServer), else from
+the deprecated key it replaces, else from global.identity:
+  issuer          authorizationServer.issuer, baseURL, https://<fullname>.<global.domain>
+  upstreamIssuer  authorizationServer.upstream.issuer, dex.issuerURL, global.identity.issuerUrl
+  clientID        authorizationServer.upstream.client.id, dex.clientID, global.identity.clientId
+  clientSecret    authorizationServer.upstream.client.secretKeyRef, existingSecret,
+                  global.identity.existingSecret, the chart-rendered Secret
+  upstreamCA      authorizationServer.upstream.certificateAuthority.secretKeyRef,
+                  dex.caSecret, global.identity.ca
+  trustedIssuers  resourceServer.trustedIssuers, each certificate authority a
+                  mount; without any, the deprecated trustedAudiences and
+                  sso.allowPrivateIPJWKSHosts (OAUTH_TRUSTED_AUDIENCES)
 */}}
-{{- define "workspace-manager.oauthBaseURL" -}}
+{{- define "workspace-manager.oauth" -}}
+{{- $o := .Values.oauth -}}
+{{- $as := $o.authorizationServer -}}
+{{- $up := $as.upstream -}}
+{{- $rs := $o.resourceServer -}}
+{{- $g := include "workspace-manager.globalIdentity" . | fromJson -}}
 {{- $domain := dig "domain" "" (.Values.global | default dict) -}}
 {{- $derived := "" -}}
 {{- if $domain }}{{ $derived = printf "https://%s.%s" (include "workspace-manager.fullname" .) $domain }}{{ end -}}
-{{- required "oauth.baseURL is required when oauth.enabled (or set global.domain)" (.Values.oauth.baseURL | default $derived) }}
-{{- end }}
-
-{{/*
-Dex issuer / client id with the global.identity fallbacks.
-*/}}
-{{- define "workspace-manager.oauthDexIssuerURL" -}}
-{{- $g := include "workspace-manager.globalIdentity" . | fromJson -}}
-{{- required "oauth.dex.issuerURL (or global.identity.issuerUrl) is required when oauth.enabled" (.Values.oauth.dex.issuerURL | default (dig "issuerUrl" "" $g)) }}
-{{- end }}
-
-{{- define "workspace-manager.oauthDexClientID" -}}
-{{- $g := include "workspace-manager.globalIdentity" . | fromJson -}}
-{{- required "oauth.dex.clientID (or global.identity.clientId) is required when oauth.enabled" (.Values.oauth.dex.clientID | default (dig "clientId" "" $g)) }}
-{{- end }}
-
-{{/*
-CA Secret of a private-certificate Dex: oauth.dex.caSecret, else
-global.identity.ca. Name empty means system trust.
-*/}}
-{{- define "workspace-manager.oauthDexCASecretName" -}}
-{{- $g := include "workspace-manager.globalIdentity" . | fromJson -}}
-{{- .Values.oauth.dex.caSecret.name | default (dig "ca" "secretName" "" $g) }}
-{{- end }}
-
-{{- define "workspace-manager.oauthDexCASecretKey" -}}
-{{- $g := include "workspace-manager.globalIdentity" . | fromJson -}}
-{{- if .Values.oauth.dex.caSecret.name }}{{ .Values.oauth.dex.caSecret.key | default "ca.crt" }}{{ else }}{{ dig "ca" "key" "" $g | default .Values.oauth.dex.caSecret.key | default "ca.crt" }}{{ end }}
+{{- $r := dict "authorizationServer" $as.enabled "resource" $rs.resource "authorizationServers" $rs.authorizationServers -}}
+{{- $_ := set $r "issuer" (required "oauth.authorizationServer.issuer is required when oauth.enabled (or set global.domain)" ($as.issuer | default $o.baseURL | default $derived)) -}}
+{{- if $as.enabled -}}
+{{- $_ = set $r "upstreamIssuer" (required "oauth.authorizationServer.upstream.issuer (or global.identity.issuerUrl) is required when oauth.enabled" ($up.issuer | default $o.dex.issuerURL | default (dig "issuerUrl" "" $g))) -}}
+{{- $_ = set $r "clientID" (required "oauth.authorizationServer.upstream.client.id (or global.identity.clientId) is required when oauth.enabled" ($up.client.id | default $o.dex.clientID | default (dig "clientId" "" $g))) -}}
+{{- if $up.client.secretKeyRef.name -}}
+{{- $_ = set $r "clientSecret" (dict "name" $up.client.secretKeyRef.name "key" ($up.client.secretKeyRef.key | default "client-secret")) -}}
+{{- else -}}
+{{- $_ = set $r "clientSecret" (dict "name" (include "workspace-manager.oauthSecretName" .) "key" "dex-client-secret") -}}
+{{- end -}}
+{{- if $up.certificateAuthority.secretKeyRef.name -}}
+{{- $_ = set $r "upstreamCA" (dict "secret" $up.certificateAuthority.secretKeyRef.name "key" ($up.certificateAuthority.secretKeyRef.key | default "ca.crt")) -}}
+{{- else if $o.dex.caSecret.name -}}
+{{- $_ = set $r "upstreamCA" (dict "secret" $o.dex.caSecret.name "key" ($o.dex.caSecret.key | default "ca.crt")) -}}
+{{- else if dig "ca" "secretName" "" $g -}}
+{{- $_ = set $r "upstreamCA" (dict "secret" (dig "ca" "secretName" "" $g) "key" (dig "ca" "key" "" $g | default $o.dex.caSecret.key | default "ca.crt")) -}}
+{{- end -}}
+{{- end -}}
+{{- $issuers := list -}}
+{{- $mounts := list -}}
+{{- range $i, $entry := $rs.trustedIssuers -}}
+{{- $out := omit $entry "certificateAuthority" -}}
+{{- with $entry.certificateAuthority -}}
+{{- $ca := dict "volume" (printf "trusted-issuer-ca-%d" $i) "dir" (printf "/etc/workspace-manager/trusted-issuer-ca/%d" $i) -}}
+{{- if .secretKeyRef -}}
+{{- $_ := set $ca "secret" (required (printf "oauth.resourceServer.trustedIssuers[%d].certificateAuthority.secretKeyRef.name is required" $i) .secretKeyRef.name) -}}
+{{- $_ = set $ca "key" (.secretKeyRef.key | default "ca.crt") -}}
+{{- else -}}
+{{- $_ := set $ca "configMap" (required (printf "oauth.resourceServer.trustedIssuers[%d].certificateAuthority needs secretKeyRef or configMapKeyRef" $i) (dig "configMapKeyRef" "name" "" .)) -}}
+{{- $_ = set $ca "key" (dig "configMapKeyRef" "key" "" . | default "ca.crt") -}}
+{{- end -}}
+{{- $_ := set $out "caFile" (printf "%s/%s" $ca.dir $ca.key) -}}
+{{- $mounts = append $mounts $ca -}}
+{{- end -}}
+{{- $issuers = append $issuers $out -}}
+{{- end -}}
+{{- $_ = set $r "trustedIssuers" $issuers -}}
+{{- $_ = set $r "trustedIssuerCAs" $mounts -}}
+{{- if not $issuers -}}
+{{- $_ = set $r "trustedAudiences" (include "workspace-manager.oauthTrustedAudiences" .) -}}
+{{- $_ = set $r "jwksHosts" ($o.sso.allowPrivateIPJWKSHosts | default list) -}}
+{{- end -}}
+{{- if not $as.enabled -}}
+{{- if not $issuers -}}
+{{- fail "oauth.authorizationServer.enabled false accepts only trusted issuer tokens: set oauth.resourceServer.trustedIssuers" -}}
+{{- end -}}
+{{- if not $rs.authorizationServers -}}
+{{- fail "oauth.authorizationServer.enabled false needs oauth.resourceServer.authorizationServers: MCP clients discover the authorization server from the protected resource metadata (RFC 9728), and this server then runs none" -}}
+{{- end -}}
+{{- end -}}
+{{- toJson $r -}}
 {{- end }}
 
 {{/*
 Trusted audiences, comma-separated: the OAuth client ids whose Dex id_tokens
 this server accepts as bearer tokens. The union, in this order and without
 duplicates, of
-  - oauth.trustedAudiences, else the platform client (global.identity.clientId)
+  - the deprecated oauth.trustedAudiences, else the client people sign in
+    with (oauth.authorizationServer.upstream.client.id, else the platform
+    client global.identity.clientId)
     -- the client MCP clients and the muster CLI log in with;
   - muster.mcpServer.auth.requiredAudiences -- every token muster forwards to
     this server carries them by construction (muster requests them at login)
@@ -137,7 +183,7 @@ duplicates, of
 */}}
 {{- define "workspace-manager.oauthTrustedAudiences" -}}
 {{- $g := include "workspace-manager.globalIdentity" . | fromJson -}}
-{{- $base := .Values.oauth.trustedAudiences | default (list (dig "clientId" "" $g)) -}}
+{{- $base := .Values.oauth.trustedAudiences | default (list (.Values.oauth.authorizationServer.upstream.client.id | default (dig "clientId" "" $g))) -}}
 {{- $auds := list -}}
 {{- range concat $base (.Values.muster.mcpServer.auth.requiredAudiences | default list) -}}
 {{- if and . (not (has . $auds)) }}{{ $auds = append $auds . }}{{ end -}}

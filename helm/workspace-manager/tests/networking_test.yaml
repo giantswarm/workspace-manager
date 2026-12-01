@@ -98,3 +98,75 @@ tests:
       - equal:
           path: spec.ports[1].name
           value: metrics
+
+  - it: admits muster, agentgateway and the alloy-metrics scraper by default
+    template: templates/networkpolicy.yaml
+    set:
+      networkPolicy:
+        enabled: true
+    asserts:
+      - equal:
+          path: spec.ingress[0].from
+          value:
+            - podSelector:
+                matchLabels:
+                  app.kubernetes.io/name: muster
+            - podSelector:
+                matchLabels:
+                  app.kubernetes.io/name: agentgateway
+      - equal:
+          path: spec.ingress[1].from
+          value:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: kube-system
+              podSelector:
+                matchLabels:
+                  app.kubernetes.io/name: alloy
+                  app.kubernetes.io/instance: alloy-metrics
+      - equal:
+          path: spec.ingress[1].ports[0].port
+          value: 9464
+
+  - it: admits the kagent controller to the grant key set
+    template: templates/networkpolicy.yaml
+    set:
+      networkPolicy:
+        enabled: true
+      grant:
+        signingKey: {name: grant-key, key: key.pem}
+    asserts:
+      - contains:
+          path: spec.ingress[0].from
+          content:
+            namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: kagent
+            podSelector:
+              matchLabels:
+                app.kubernetes.io/name: kagent
+                app.kubernetes.io/component: controller
+
+  - it: keeps the deprecated metrics namespaces beside the metrics peers
+    template: templates/networkpolicy.yaml
+    set:
+      networkPolicy:
+        enabled: true
+        metricsNamespaces: [monitoring]
+    asserts:
+      - contains:
+          path: spec.ingress[1].from
+          content:
+            namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: monitoring
+
+  - it: labels the ServiceMonitor with the giantswarm tenant by default
+    template: templates/servicemonitor.yaml
+    set:
+      serviceMonitor:
+        enabled: true
+    asserts:
+      - equal:
+          path: metadata.labels["observability.giantswarm.io/tenant"]
+          value: giantswarm

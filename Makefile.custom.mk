@@ -73,6 +73,10 @@ SETUP_ENVTEST := go run sigs.k8s.io/controller-runtime/tools/setup-envtest@relea
 test-envtest: ## Run the tests that need a real API server (build tag envtest) against envtest's kube-apiserver and etcd.
 	KUBEBUILDER_ASSETS="$$($(SETUP_ENVTEST) use $(ENVTEST_K8S_VERSION) -p path)" go test -race -count=1 -tags envtest ./...
 
+.PHONY: envtest-assets
+envtest-assets: ## Download envtest's kube-apiserver and etcd and print their directory, for KUBEBUILDER_ASSETS.
+	@$(SETUP_ENVTEST) use $(ENVTEST_K8S_VERSION) -p path
+
 ##@ API
 
 CONTROLLER_GEN := go run sigs.k8s.io/controller-tools/cmd/controller-gen@v0.22.0

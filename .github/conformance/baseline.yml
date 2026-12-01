@@ -1,0 +1,8 @@
+server:
+  # The streamable-HTTP endpoint is stateless (WithStateLess), so a
+  # 2025-11-25 initialize hands out no Mcp-Session-Id; the runner warns.
+  - server-sse-multiple-streams:server-sse-multiple-streams-session
+  # mcp-go v1.7.0 answers an unparseable MCP-Protocol-Version with a
+  # plain-text 400, not UnsupportedProtocolVersionError (-32022); the entry
+  # goes once mcp-go returns the JSON-RPC error again (mark3labs/mcp-go#1408).
+  - server-stateless:sep-2575-server-unsupported-version-error

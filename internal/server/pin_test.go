@@ -24,7 +24,7 @@ import (
 // link; a missing or foreign Dex token is refused as without the pin.
 func TestPinnedRegistration(t *testing.T) {
 	idp := newFakeIdP(t)
-	cfg := idp.config()
+	cfg := idp.config(t)
 	kind := personKind{"ghu_alice": "alice"}
 	pin := &Pin{Grants: muster.Grants{Instance: "github", Server: "workspace-manager"}, Kind: kind}
 

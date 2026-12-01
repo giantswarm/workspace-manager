@@ -1,0 +1,87 @@
+# Upgrade notes
+
+What an operator has to do or decide when upgrading, newest first. The
+release notes on GitHub list every change; this file covers the actions.
+
+A section is headed with the version that ships it (`## 0.17.0 — <title>`).
+A pull request that adds notes heads them `## Next — <title>`; the release
+renames each `Next` to its version.
+
+## Next — the shared MCP library and chart values on model-manager's layout
+
+The chart takes the value names of the other MCP servers. The old names keep
+working, deprecated; an installation that sets only old names renders the same
+manifests. The install notes list each old name a release sets. Move to the
+new names before the release that removes the old ones.
+
+| Old | New |
+|---|---|
+| `oauth.baseURL` | `oauth.authorizationServer.issuer` |
+| `oauth.dex.issuerURL` | `oauth.authorizationServer.upstream.issuer` |
+| `oauth.dex.clientID` | `oauth.authorizationServer.upstream.client.id` |
+| `oauth.dex.clientSecret`, `oauth.existingSecret` | `oauth.authorizationServer.upstream.client.secretKeyRef` |
+| `oauth.dex.caSecret` | `oauth.authorizationServer.upstream.certificateAuthority.secretKeyRef` |
+| `oauth.trustedAudiences` | the `audiences` of an `oauth.resourceServer.trustedIssuers` entry |
+| `oauth.sso.allowPrivateIPJWKSHosts` | the `allowPrivateIPJWKSHosts` of an `oauth.resourceServer.trustedIssuers` entry |
+| `oauth.allowPublicClientRegistration` | nothing: MCP clients register with client ID metadata documents |
+| `oauth.dex.allowPrivateURLs`, `oauth.sso.allowPrivateIPs` | nothing: they have no effect |
+| `networkPolicy.ingressNamespaces` | `networkPolicy.gatewayPeers` |
+| `networkPolicy.metricsNamespaces` | `networkPolicy.metricsPeers` |
+
+- **NetworkPolicy peers.** With `networkPolicy.enabled`, the MCP port admits
+  `networkPolicy.gatewayPeers` (default: muster and agentgateway in the
+  release namespace) and, with `grant.signingKey`, the kagent controller in
+  `kagent.namespace`, instead of every pod in the release namespace. The
+  metrics port admits `networkPolicy.metricsPeers` (default: kube-system's
+  `alloy-metrics`) instead of all of kube-system. A gateway that routes the
+  public key set or another caller goes in `gatewayPeers`; the deprecated
+  namespace lists still add whole namespaces. The policy stays off by default.
+- **ServiceMonitor tenant.** `serviceMonitor.labels` defaults to
+  `observability.giantswarm.io/tenant: giantswarm`, so the scrape lands in a
+  Mimir tenant. Set `labels` to route it elsewhere.
+- **Authorization server settings.** `oauth.authorizationServer` takes
+  model-manager's `dynamicClientRegistration` (`enabled`,
+  `initialAccessToken.secretKeyRef`), `clientIDMetadataDocuments.enabled`,
+  `storage.type` and `upstream.type`, and `oauth.resourceServer` takes
+  `requireResourceAccessTokens`. The defaults keep today's behaviour and
+  render nothing.
+
+- **Trusted issuers and a private Dex.** With only `oauth.trustedAudiences`,
+  the Dex issuer host may resolve to a private address for its JWKS. A
+  `trustedIssuers` entry gets no such allowance: list a private JWKS host in
+  the entry, or every forwarded token is refused with 401. Setting any
+  `trustedIssuers` entry replaces `oauth.trustedAudiences`, so list every
+  audience the installation needs, `muster.mcpServer.auth.requiredAudiences`
+  included.
+
+  ```yaml
+  oauth:
+    resourceServer:
+      trustedIssuers:
+        - issuer: https://dex.example.internal
+          jwksURI: https://dex.example.internal/keys
+          audiences: [dex-k8s-authenticator]
+          acceptedTypHeaders: ["", JWT]
+          openIDProvider: true
+          allowPrivateIPJWKSHosts: [dex.example.internal]
+  ```
+
+- **No authorization server of its own.** When every caller brings a token from
+  a trusted issuer, as muster does by forwarding the person's ID token, set
+  `oauth.authorizationServer.enabled: false` and list that issuer in
+  `oauth.resourceServer.authorizationServers`. The Dex client and its secret
+  are then not needed. `oauth.authorizationServer.issuer` stays set: it is the
+  server's public URL and the issuer of the workspace grants.
+- **Binary configuration.** Outside the chart, mcp-oauth's `OAUTH_*` variables
+  configure OAuth (`OAUTH_ISSUER`, `OAUTH_DEX_ISSUER_URL`,
+  `OAUTH_DEX_CLIENT_ID`, `OAUTH_DEX_CLIENT_SECRET`, …). The earlier flags and
+  their variables (`--oauth-base-url`, `--dex-*`, `--oauth-trusted-audiences`,
+  `--sso-allow-private-ip-jwks-hosts`, `--allow-public-client-registration`)
+  keep working, log the variable that replaces them, and lose to an `OAUTH_*`
+  variable.
+- **Stateless endpoint.** `/mcp` hands out no `Mcp-Session-Id`; any replica
+  answers any request.
+- **Browser and proxy access.** `/mcp` refuses cross-origin browser requests
+  and, on a loopback listener, a foreign `Host`. A proxy in the same pod that
+  keeps the public host needs `mcp.allowedHosts`; a web application on another
+  origin needs `mcp.allowedOrigins`.

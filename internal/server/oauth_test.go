@@ -21,8 +21,8 @@ import (
 	"testing"
 	"time"
 
-	oauth "github.com/giantswarm/mcp-oauth"
 	"github.com/giantswarm/mcp-oauth/handler"
+	"github.com/giantswarm/mcp-oauth/oauthconfig"
 	"github.com/giantswarm/mcp-oauth/providers"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -96,30 +96,34 @@ func selfSignedLocalhost(t *testing.T) tls.Certificate {
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
 }
 
-func (f *fakeIdP) config() OAuthConfig {
-	return OAuthConfig{
-		BaseURL:          "http://localhost:8080",
-		DexIssuerURL:     f.issuer,
-		DexClientID:      "agent-platform",
-		DexClientSecret:  "lab-only",
-		DexCAFile:        f.caFile,
-		TrustedAudiences: []string{"agent-platform"},
+func (f *fakeIdP) config(t *testing.T) OAuthConfig {
+	return OAuthConfig{Settings: dexSettings(t, f.issuer, f.caFile)}
+}
+
+// dexSettings reads mcp-oauth's settings for a Dex at dexIssuer from the
+// OAUTH_* variables, as the server does: the platform client's ID tokens are
+// accepted, and a JWKS on jwksHosts may resolve to a private address.
+func dexSettings(t *testing.T, dexIssuer, caFile string, jwksHosts ...string) oauthconfig.Settings {
+	t.Helper()
+	for name, value := range map[string]string{
+		"OAUTH_ISSUER":                              "https://workspace-manager.example.com",
+		"OAUTH_PROVIDER":                            "dex",
+		"OAUTH_DEX_ISSUER_URL":                      dexIssuer,
+		"OAUTH_DEX_CLIENT_ID":                       "agent-platform",
+		"OAUTH_DEX_CLIENT_SECRET":                   "lab-only",
+		"OAUTH_DEX_CA_FILE":                         caFile,
+		"OAUTH_TRUSTED_AUDIENCES":                   "agent-platform",
+		"OAUTH_ALLOW_PRIVATE_IP_JWKS_HOSTS":         strings.Join(jwksHosts, ","),
+		"OAUTH_ENABLE_CLIENT_ID_METADATA_DOCUMENTS": "true",
+	} {
+		t.Setenv(name, value)
 	}
+	settings, err := oauthconfig.SettingsFromEnv()
+	require.NoError(t, err)
+	return settings
 }
 
 func quiet() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
-
-func TestOAuthConfigValidation(t *testing.T) {
-	dexOK := OAuthConfig{BaseURL: "https://wm.example.com", DexIssuerURL: "x", DexClientID: "y", DexClientSecret: "z"}
-	require.Error(t, OAuthConfig{}.Validate())
-	require.Error(t, OAuthConfig{BaseURL: "http://wm.example.com", DexIssuerURL: "x", DexClientID: "y", DexClientSecret: "z"}.Validate(), "plain http only on loopback")
-	require.NoError(t, OAuthConfig{BaseURL: "http://localhost:8080", DexIssuerURL: "x", DexClientID: "y", DexClientSecret: "z"}.Validate())
-	require.NoError(t, dexOK.Validate())
-	require.Error(t, OAuthConfig{BaseURL: "https://wm.example.com"}.Validate(), "dex needs issuer + client")
-	bad := dexOK
-	bad.TrustedAudiences = []string{"agent-platform", " "}
-	require.Error(t, bad.Validate(), "empty audience")
-}
 
 // validatedUser stands for what mcp-oauth leaves on the context once it has
 // validated a forwarded Dex id_token for the platform client.
@@ -158,17 +162,15 @@ func guardAfterValidation(s *Server, next http.Handler) http.Handler {
 
 // TestAttachIdentityForwardedIDToken is the platform path after validation:
 // muster forwarded the Dex id_token for the platform client and the request
-// carries the caller and the caller's token.
+// carries the caller.
 func TestAttachIdentityForwardedIDToken(t *testing.T) {
 	o := &oauthRuntime{log: quiet()}
 	var seen struct {
-		id    *identity.Identity
-		token string
-		ok    bool
+		id *identity.Identity
+		ok bool
 	}
 	h := o.attachIdentity(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen.id, seen.ok = identity.FromContext(r.Context())
-		seen.token, _ = identity.TokenFromContext(r.Context())
 		w.WriteHeader(http.StatusNoContent)
 	}))
 
@@ -184,13 +186,42 @@ func TestAttachIdentityForwardedIDToken(t *testing.T) {
 	assert.Equal(t, "sub-admin", seen.id.Subject)
 	assert.Equal(t, []string{"platform-admins"}, seen.id.Groups)
 	assert.Equal(t, identity.SourceSSO, seen.id.Source)
-	assert.Equal(t, validatedBearer, seen.token, "the forwarded id_token travels with the request")
 
 	seen.ok = false
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/mcp", nil))
 	assert.Equal(t, http.StatusUnauthorized, rec.Code, "no validated user, no caller")
 	assert.False(t, seen.ok)
+}
+
+// TestAttachDexTokenRefusesWithoutOne: a caller whose bearer yields no Dex
+// ID token is refused, since the Organization is checked from it.
+func TestAttachDexTokenRefusesWithoutOne(t *testing.T) {
+	o := &oauthRuntime{log: quiet()}
+	reached := false
+	h := o.attachDexToken(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
+	req := httptest.NewRequest(http.MethodGet, "/mcp", nil)
+	req = req.WithContext(handler.ContextWithUserInfo(req.Context(), validatedUser))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusUnauthorized, rec.Code)
+	assert.Contains(t, rec.Header().Get("WWW-Authenticate"), `error="invalid_token"`)
+	assert.False(t, reached)
+}
+
+func TestBearerToken(t *testing.T) {
+	for header, want := range map[string]string{
+		"Bearer abc":  "abc",
+		"bearer abc":  "abc",
+		"BEARER  abc": "abc",
+		"Basic abc":   "",
+		"abc":         "",
+		"":            "",
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/mcp", nil)
+		req.Header.Set("Authorization", header)
+		assert.Equal(t, want, bearerToken(req), header)
+	}
 }
 
 func TestHeaderQuotedString(t *testing.T) {
@@ -202,7 +233,7 @@ func TestHeaderQuotedString(t *testing.T) {
 // RFC 9728 challenge.
 func TestMCPInitialize(t *testing.T) {
 	idp := newFakeIdP(t)
-	cfg := idp.config()
+	cfg := idp.config(t)
 	srv, err := New(Config{Addr: "127.0.0.1:0", OAuth: &cfg}, api.NewMCPServer(api.Config{}, "test"), quiet())
 	require.NoError(t, err)
 	t.Cleanup(func() { srv.oauth.shutdown(context.Background()) })
@@ -230,19 +261,4 @@ func TestMCPInitialize(t *testing.T) {
 	t.Cleanup(func() { _ = resp.Body.Close() })
 	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode, "no token, no MCP")
 	assert.Contains(t, resp.Header.Get("WWW-Authenticate"), "Bearer")
-}
-
-func TestOAuthServerConfig(t *testing.T) {
-	rootCAs := x509.NewCertPool()
-	cfg := OAuthConfig{BaseURL: "https://wm.example.com", TrustedAudiences: []string{"agent-platform"}, AllowPrivateIPJWKSHosts: []string{"keys.example.com"}, AllowPublicClientRegistration: true}
-	assert.Equal(t, &oauth.ServerConfig{
-		EnableClientIDMetadataDocuments: true,
-		Issuer:                          "https://wm.example.com",
-		AllowRefreshTokenRotation:       true,
-		AllowPublicClientRegistration:   true,
-		MaxClientsPerIP:                 10,
-		TrustedAudiences:                []string{"agent-platform"},
-		AllowPrivateIPJWKSHosts:         []string{"keys.example.com"},
-		JWKSRootCAs:                     rootCAs,
-	}, oauthServerConfig(cfg, rootCAs))
 }

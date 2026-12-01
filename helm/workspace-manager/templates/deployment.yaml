@@ -91,26 +91,11 @@ spec:
             {{- end }}
             {{- if .Values.oauth.enabled }}
             - --enable-oauth=true
-            - --oauth-base-url={{ include "workspace-manager.oauthBaseURL" . }}
-            - --dex-issuer-url={{ include "workspace-manager.oauthDexIssuerURL" . }}
-            - --dex-client-id={{ include "workspace-manager.oauthDexClientID" . }}
-            {{- with include "workspace-manager.oauthTrustedAudiences" . }}
-            - --oauth-trusted-audiences={{ . }}
-            {{- end }}
             {{- if .Values.oauth.dex.allowPrivateURLs }}
             - --allow-private-oauth-urls=true
             {{- end }}
-            {{- if include "workspace-manager.oauthDexCASecretName" . }}
-            - --dex-ca-file=/etc/workspace-manager/idp-ca/{{ include "workspace-manager.oauthDexCASecretKey" . }}
-            {{- end }}
             {{- if .Values.oauth.sso.allowPrivateIPs }}
             - --sso-allow-private-ips=true
-            {{- end }}
-            {{- with .Values.oauth.sso.allowPrivateIPJWKSHosts }}
-            - --sso-allow-private-ip-jwks-hosts={{ join "," . }}
-            {{- end }}
-            {{- if .Values.oauth.allowPublicClientRegistration }}
-            - --allow-public-client-registration=true
             {{- end }}
             {{- if .Values.providers }}
             {{- with .Values.muster.mcpServer.auth.providerApps }}
@@ -153,11 +138,85 @@ spec:
                 fieldRef:
                   fieldPath: metadata.name
             {{- if .Values.oauth.enabled }}
-            - name: DEX_CLIENT_SECRET
+            {{- $oauth := include "workspace-manager.oauth" . | fromJson }}
+            {{- /* mcp-oauth's settings (oauthconfig.SettingsFromEnv). */}}
+            - name: OAUTH_ISSUER
+              value: {{ $oauth.issuer | quote }}
+            {{- if $oauth.authorizationServer }}
+            - name: OAUTH_PROVIDER
+              value: dex
+            - name: OAUTH_DEX_ISSUER_URL
+              value: {{ $oauth.upstreamIssuer | quote }}
+            - name: OAUTH_DEX_CLIENT_ID
+              value: {{ $oauth.clientID | quote }}
+            - name: OAUTH_DEX_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "workspace-manager.oauthSecretName" . }}
-                  key: dex-client-secret
+                  name: {{ $oauth.clientSecret.name }}
+                  key: {{ $oauth.clientSecret.key }}
+            {{- with $oauth.upstreamCA }}
+            - name: OAUTH_DEX_CA_FILE
+              value: /etc/workspace-manager/idp-ca/{{ .key }}
+            {{- end }}
+            {{- with .Values.oauth.authorizationServer }}
+            {{- if ne .storage.type "memory" }}
+            - name: OAUTH_STORAGE_BACKEND
+              value: {{ .storage.type | quote }}
+            {{- end }}
+            {{- if not .clientIDMetadataDocuments.enabled }}
+            - name: OAUTH_ENABLE_CLIENT_ID_METADATA_DOCUMENTS
+              value: "false"
+            {{- end }}
+            {{- if not .dynamicClientRegistration.enabled }}
+            - name: OAUTH_ENABLE_DYNAMIC_CLIENT_REGISTRATION
+              value: "false"
+            {{- end }}
+            {{- if .dynamicClientRegistration.initialAccessToken.secretKeyRef.name }}
+            - name: OAUTH_INITIAL_ACCESS_TOKEN_FILE
+              value: /etc/workspace-manager/oauth-registration/token
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- if .Values.oauth.resourceServer.requireResourceAccessTokens }}
+            - name: OAUTH_REQUIRE_RESOURCE_ACCESS_TOKENS
+              value: "true"
+            {{- end }}
+            {{- with $oauth.trustedAudiences }}
+            - name: OAUTH_TRUSTED_AUDIENCES
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with $oauth.jwksHosts }}
+            - name: OAUTH_ALLOW_PRIVATE_IP_JWKS_HOSTS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- if and $oauth.authorizationServer .Values.oauth.allowPublicClientRegistration }}
+            - name: OAUTH_ALLOW_PUBLIC_CLIENT_REGISTRATION
+              value: "true"
+            {{- end }}
+            {{- if not $oauth.authorizationServer }}
+            - name: OAUTH_ENABLE_AUTHORIZATION_SERVER
+              value: "false"
+            {{- end }}
+            {{- with $oauth.resource }}
+            - name: OAUTH_RESOURCE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with $oauth.authorizationServers }}
+            - name: OAUTH_AUTHORIZATION_SERVERS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- with $oauth.trustedIssuers }}
+            - name: OAUTH_TRUSTED_ISSUERS
+              value: {{ toJson . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.mcp.allowedHosts }}
+            - name: MCP_ALLOWED_HOSTS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- with .Values.mcp.allowedOrigins }}
+            - name: MCP_ALLOWED_ORIGINS
+              value: {{ join "," . | quote }}
             {{- end }}
             {{- with .Values.observability.otel }}
             {{- if .endpoint }}
@@ -241,8 +300,10 @@ spec:
             failureThreshold: 3
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
-          {{- $idpCA := "" }}
-          {{- if .Values.oauth.enabled }}{{ $idpCA = include "workspace-manager.oauthDexCASecretName" . }}{{ end }}
+          {{- $oauth := dict }}
+          {{- if .Values.oauth.enabled }}{{ $oauth = include "workspace-manager.oauth" . | fromJson }}{{ end }}
+          {{- $registration := dict }}
+          {{- if $oauth.authorizationServer }}{{ $registration = .Values.oauth.authorizationServer.dynamicClientRegistration.initialAccessToken.secretKeyRef }}{{ end }}
           volumeMounts:
             - name: tmp
               mountPath: /tmp
@@ -254,9 +315,19 @@ spec:
               mountPath: /etc/workspace-manager/providers
               readOnly: true
             {{- end }}
-            {{- if $idpCA }}
+            {{- if $oauth.upstreamCA }}
             - name: idp-ca
               mountPath: /etc/workspace-manager/idp-ca
+              readOnly: true
+            {{- end }}
+            {{- if $registration.name }}
+            - name: oauth-registration
+              mountPath: /etc/workspace-manager/oauth-registration
+              readOnly: true
+            {{- end }}
+            {{- range $oauth.trustedIssuerCAs }}
+            - name: {{ .volume }}
+              mountPath: {{ .dir }}
               readOnly: true
             {{- end }}
             {{- if .Values.kagent.address }}
@@ -275,13 +346,36 @@ spec:
           configMap:
             name: {{ include "workspace-manager.fullname" . }}-providers
         {{- end }}
-        {{- if $idpCA }}
+        {{- with $oauth.upstreamCA }}
         - name: idp-ca
           secret:
-            secretName: {{ $idpCA }}
+            secretName: {{ .secret }}
             items:
-              - key: {{ include "workspace-manager.oauthDexCASecretKey" . }}
-                path: {{ include "workspace-manager.oauthDexCASecretKey" . }}
+              - key: {{ .key }}
+                path: {{ .key }}
+        {{- end }}
+        {{- with $registration }}
+        {{- if .name }}
+        - name: oauth-registration
+          secret:
+            secretName: {{ .name }}
+            items:
+              - key: {{ required "oauth.authorizationServer.dynamicClientRegistration.initialAccessToken.secretKeyRef.key is required with its name" .key }}
+                path: token
+        {{- end }}
+        {{- end }}
+        {{- range $oauth.trustedIssuerCAs }}
+        - name: {{ .volume }}
+          {{- if .secret }}
+          secret:
+            secretName: {{ .secret }}
+          {{- else }}
+          configMap:
+            name: {{ .configMap }}
+          {{- end }}
+            items:
+              - key: {{ .key }}
+                path: {{ .key }}
         {{- end }}
         {{- if .Values.kagent.address }}
         {{- /* The manager's identity towards kagent, for kagent's audience only. */}}

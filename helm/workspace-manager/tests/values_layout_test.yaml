@@ -1,0 +1,322 @@
+# The values layout shared with model-manager (oauth.resourceServer,
+# oauth.authorizationServer, mcp.allowedHosts, mcp.allowedOrigins, httpRoute)
+# and the deprecated keys it replaces, which keep their effect.
+
+suite: Values layout
+templates:
+  - templates/deployment.yaml
+  - templates/oauth-secret.yaml
+  - templates/httproute.yaml
+tests:
+  - template: templates/deployment.yaml
+    it: renders the deprecated keys
+    values:
+      - ../ci/deprecated-values.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTH_ISSUER, value: https://workspace-manager.example.test}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTH_DEX_ISSUER_URL, value: https://dex.example.test}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTH_DEX_CLIENT_ID, value: workspace-manager}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OAUTH_DEX_CLIENT_SECRET
+            valueFrom:
+              secretKeyRef: {name: workspace-manager-oauth, key: dex-client-secret}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTH_DEX_CA_FILE, value: /etc/workspace-manager/idp-ca/ca.pem}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTH_TRUSTED_AUDIENCES, value: "workspace-manager,dex-k8s-authenticator"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTH_ALLOW_PRIVATE_IP_JWKS_HOSTS, value: keys.example.test}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTH_ALLOW_PUBLIC_CLIENT_REGISTRATION, value: "true"}
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content: {name: OAUTH_TRUSTED_ISSUERS}
+
+  - template: templates/deployment.yaml
+    it: renders the shared layout
+    set:
+      oauth:
+        enabled: true
+        authorizationServer:
+          issuer: https://workspace-manager.example.test
+          upstream:
+            issuer: https://dex.example.test
+            client:
+              id: workspace-manager
+              secretKeyRef: {name: workspace-manager-dex, key: client-secret}
+            certificateAuthority:
+              secretKeyRef: {name: dex-ca, key: ca.crt}
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTH_ISSUER, value: https://workspace-manager.example.test}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTH_DEX_ISSUER_URL, value: https://dex.example.test}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTH_DEX_CLIENT_ID, value: workspace-manager}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OAUTH_DEX_CLIENT_SECRET
+            valueFrom:
+              secretKeyRef: {name: workspace-manager-dex, key: client-secret}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTH_DEX_CA_FILE, value: /etc/workspace-manager/idp-ca/ca.crt}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTH_TRUSTED_AUDIENCES, value: workspace-manager}
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: idp-ca
+            secret:
+              secretName: dex-ca
+              items: [{key: ca.crt, path: ca.crt}]
+
+  - template: templates/oauth-secret.yaml
+    it: renders no Secret when the client secret is referenced
+    set:
+      oauth:
+        enabled: true
+        authorizationServer:
+          issuer: https://workspace-manager.example.test
+          upstream:
+            issuer: https://dex.example.test
+            client:
+              id: workspace-manager
+              secretKeyRef: {name: workspace-manager-dex}
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - template: templates/deployment.yaml
+    it: renders trusted issuers with their certificate authorities in place of trusted audiences
+    set:
+      oauth:
+        enabled: true
+        trustedAudiences: [ignored]
+        authorizationServer:
+          issuer: https://workspace-manager.example.test
+          upstream:
+            issuer: https://dex.example.test
+            client: {id: workspace-manager, secretKeyRef: {name: workspace-manager-dex}}
+        resourceServer:
+          trustedIssuers:
+            - issuer: https://dex.example.test
+              jwksURI: https://dex.example.test/keys
+              audiences: [workspace-manager]
+              openIDProvider: true
+              allowPrivateIPJWKSHosts: [dex.example.test]
+              certificateAuthority:
+                configMapKeyRef: {name: dex-ca, key: ca.crt}
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OAUTH_TRUSTED_ISSUERS
+            value: '[{"allowPrivateIPJWKSHosts":["dex.example.test"],"audiences":["workspace-manager"],"caFile":"/etc/workspace-manager/trusted-issuer-ca/0/ca.crt","issuer":"https://dex.example.test","jwksURI":"https://dex.example.test/keys","openIDProvider":true}]'
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content: {name: OAUTH_TRUSTED_AUDIENCES}
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content: {name: trusted-issuer-ca-0, mountPath: /etc/workspace-manager/trusted-issuer-ca/0, readOnly: true}
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: trusted-issuer-ca-0
+            configMap:
+              name: dex-ca
+              items: [{key: ca.crt, path: ca.crt}]
+
+  - template: templates/deployment.yaml
+    it: runs as a resource server only, without a Dex client
+    set:
+      oauth:
+        enabled: true
+        authorizationServer:
+          enabled: false
+          issuer: https://workspace-manager.example.test
+        resourceServer:
+          authorizationServers: [https://dex.example.test]
+          trustedIssuers:
+            - issuer: https://dex.example.test
+              jwksURI: https://dex.example.test/keys
+              audiences: [workspace-manager]
+              openIDProvider: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTH_ENABLE_AUTHORIZATION_SERVER, value: "false"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTH_AUTHORIZATION_SERVERS, value: https://dex.example.test}
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content: {name: OAUTH_PROVIDER}
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content: {name: OAUTH_DEX_CLIENT_SECRET}
+
+  - template: templates/oauth-secret.yaml
+    it: renders no Secret for a resource server only
+    set:
+      oauth:
+        enabled: true
+        authorizationServer: {enabled: false, issuer: https://workspace-manager.example.test}
+        resourceServer:
+          authorizationServers: [https://dex.example.test]
+          trustedIssuers: [{issuer: https://dex.example.test, jwksURI: https://dex.example.test/keys, audiences: [workspace-manager]}]
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - template: templates/deployment.yaml
+    it: refuses a resource server only without trusted issuers
+    set:
+      oauth:
+        enabled: true
+        authorizationServer: {enabled: false, issuer: https://workspace-manager.example.test}
+        resourceServer: {authorizationServers: [https://dex.example.test]}
+    asserts:
+      - failedTemplate:
+          errorPattern: "accepts only trusted issuer tokens"
+
+  - template: templates/deployment.yaml
+    it: refuses a resource server only that advertises no authorization server
+    set:
+      oauth:
+        enabled: true
+        authorizationServer: {enabled: false, issuer: https://workspace-manager.example.test}
+        resourceServer:
+          trustedIssuers: [{issuer: https://dex.example.test, jwksURI: https://dex.example.test/keys, audiences: [workspace-manager]}]
+    asserts:
+      - failedTemplate:
+          errorPattern: "needs oauth.resourceServer.authorizationServers"
+
+  - template: templates/deployment.yaml
+    it: passes the allowed hosts and trusted origins
+    set:
+      mcp:
+        allowedHosts: [workspace-manager.example.test]
+        allowedOrigins: [https://portal.example.test, https://other.example.test]
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: MCP_ALLOWED_HOSTS, value: workspace-manager.example.test}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: MCP_ALLOWED_ORIGINS, value: "https://portal.example.test,https://other.example.test"}
+
+  - template: templates/httproute.yaml
+    it: routes the service through the gateway
+    set:
+      httpRoute:
+        enabled: true
+        parentRefs: [{name: giantswarm-default, namespace: envoy-gateway-system}]
+        hostnames: [workspace-manager.example.test]
+    asserts:
+      - equal:
+          path: spec.hostnames
+          value: [workspace-manager.example.test]
+      - equal:
+          path: spec.rules[0].backendRefs[0].port
+          value: 8080
+
+  - template: templates/httproute.yaml
+    it: renders no route by default
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - template: templates/deployment.yaml
+    it: renders the authorization server settings that differ from the server's defaults
+    set:
+      oauth:
+        enabled: true
+        authorizationServer:
+          issuer: https://workspace-manager.example.test
+          upstream:
+            type: dex
+            issuer: https://dex.example.test
+            client: {id: workspace-manager, secretKeyRef: {name: workspace-manager-dex, key: client-secret}}
+          dynamicClientRegistration:
+            enabled: false
+            initialAccessToken:
+              secretKeyRef: {name: registration, key: iat}
+          clientIDMetadataDocuments:
+            enabled: false
+        resourceServer:
+          requireResourceAccessTokens: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTH_ENABLE_DYNAMIC_CLIENT_REGISTRATION, value: "false"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTH_ENABLE_CLIENT_ID_METADATA_DOCUMENTS, value: "false"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTH_INITIAL_ACCESS_TOKEN_FILE, value: /etc/workspace-manager/oauth-registration/token}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTH_REQUIRE_RESOURCE_ACCESS_TOKENS, value: "true"}
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: oauth-registration
+            secret:
+              secretName: registration
+              items:
+                - {key: iat, path: token}
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content: {name: OAUTH_STORAGE_BACKEND}
+
+  - template: templates/deployment.yaml
+    it: renders none of them with the defaults
+    set:
+      oauth:
+        enabled: true
+        authorizationServer:
+          issuer: https://workspace-manager.example.test
+          upstream:
+            issuer: https://dex.example.test
+            client: {id: workspace-manager, secretKeyRef: {name: workspace-manager-dex, key: client-secret}}
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content: {name: OAUTH_ENABLE_DYNAMIC_CLIENT_REGISTRATION}
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content: {name: OAUTH_ENABLE_CLIENT_ID_METADATA_DOCUMENTS}
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content: {name: OAUTH_INITIAL_ACCESS_TOKEN_FILE}
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content: {name: OAUTH_REQUIRE_RESOURCE_ACCESS_TOKENS}

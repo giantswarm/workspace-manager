@@ -38,11 +38,16 @@ curl -s localhost:8080/healthz
 With OAuth against a Dex (the agentlab's, for one):
 
 ```sh
-DEX_CLIENT_SECRET=... go run . serve --enable-oauth \
-  --oauth-base-url=http://localhost:8080 \
-  --dex-issuer-url=https://dex.example.com --dex-client-id=agent-platform \
-  --oauth-trusted-audiences=agent-platform
+OAUTH_ISSUER=http://localhost:8080 OAUTH_ALLOW_INSECURE_HTTP=true \
+OAUTH_DEX_ISSUER_URL=https://dex.example.com OAUTH_DEX_CLIENT_ID=agent-platform \
+OAUTH_DEX_CLIENT_SECRET=... OAUTH_TRUSTED_AUDIENCES=agent-platform \
+  go run . serve --enable-oauth
 ```
+
+The MCP conformance workflow runs the server the same way against envtest's
+API server (`hack/envtest-apiserver`, `make envtest-assets`) and mcp-toolkit's
+`conformance/run.sh`; `.github/conformance/baseline.yml` lists the failures
+it expects.
 
 As muster connects on the platform, each MCP call carries the Dex ID token as
 the bearer and the person's token of each provider instance's App in
