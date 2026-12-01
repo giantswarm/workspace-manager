@@ -65,13 +65,8 @@ func TestDexProviderProxyChild(t *testing.T) {
 	if os.Getenv(dexProxyChildEnv) != "1" {
 		t.Skip("child process of TestDexProviderFollowsProxyEnvironment")
 	}
-	_, err := OAuthConfig{
-		BaseURL:         "https://workspace-manager.example.com",
-		DexIssuerURL:    "https://example.com",
-		DexClientID:     "workspace-manager",
-		DexClientSecret: "secret",
-	}.dexProvider("/oauth/callback", nil, slog.New(slog.DiscardHandler))
-	t.Logf("dexProvider: %v", err)
+	_, err := newOAuth(OAuthConfig{Settings: dexSettings(t, "https://example.com", "")}, "/mcp", slog.New(slog.DiscardHandler))
+	t.Logf("newOAuth: %v", err)
 }
 
 func environmentWithoutProxy() []string {

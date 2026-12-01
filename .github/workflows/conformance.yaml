@@ -1,0 +1,72 @@
+name: MCP conformance
+
+on:
+  pull_request: {}
+  merge_group: {}
+  push:
+    branches: ['main']
+
+permissions: {}
+
+concurrency:
+  group: conformance-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  server:
+    name: MCP conformance
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    env:
+      LISTEN: 127.0.0.1:38591
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Find the mcp-toolkit version in go.mod
+        id: toolkit
+        run: echo "version=$(go list -m -f '{{.Version}}' github.com/giantswarm/mcp-toolkit)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: giantswarm/mcp-toolkit
+          ref: ${{ steps.toolkit.outputs.version }}
+          path: .mcp-toolkit
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .mcp-toolkit/conformance/.nvmrc
+          cache: npm
+          cache-dependency-path: .mcp-toolkit/conformance/package-lock.json
+      # serve needs a Kubernetes API with the Workspace CRD: envtest's
+      # kube-apiserver and etcd, at the version make test-envtest uses.
+      - name: Start a Kubernetes API server
+        run: |
+          go build -o "$RUNNER_TEMP/envtest-apiserver" ./hack/envtest-apiserver
+          KUBEBUILDER_ASSETS="$(make -s envtest-assets)" \
+            "$RUNNER_TEMP/envtest-apiserver" --write-kubeconfig "$RUNNER_TEMP/kubeconfig" &
+          for _ in $(seq 120); do
+            [[ -s $RUNNER_TEMP/kubeconfig ]] && exit 0
+            sleep 1
+          done
+          echo "the API server did not start" >&2
+          exit 1
+      - name: Start the server
+        run: |
+          go build -o "$RUNNER_TEMP/server" .
+          "$RUNNER_TEMP/server" serve --listen "$LISTEN" --kubeconfig "$RUNNER_TEMP/kubeconfig" \
+            --namespace default --leader-election=false --sync-job-template cmd/testdata/sync-job.yaml &
+      - name: Run the conformance scenarios
+        env:
+          CONFORMANCE_BASELINE: ${{ github.workspace }}/.github/conformance/baseline.yml
+          CONFORMANCE_RESULTS: ${{ runner.temp }}/results
+        run: .mcp-toolkit/conformance/run.sh "http://$LISTEN/mcp"
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: conformance
+          path: ${{ runner.temp }}/results
+          retention-days: 7

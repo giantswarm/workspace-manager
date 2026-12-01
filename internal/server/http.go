@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/giantswarm/mcp-toolkit/httpx"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
@@ -47,6 +48,10 @@ type Config struct {
 	// Ready, when set, holds /readyz back until it reports true: the
 	// provider path answers (provider.Reach).
 	Ready func() bool
+	// Origins names the hosts a proxy in front of the MCP endpoint forwards
+	// and the browser origins it trusts (httpx.OriginPolicyFromEnv); the
+	// hosts also reach mcp-go's own DNS rebinding check.
+	Origins httpx.OriginPolicy
 	// Drain is how long the listener keeps serving after the stop signal,
 	// /readyz refusing, before it shuts down: the time the Service takes to
 	// stop sending new connections, which would otherwise be refused.
@@ -102,7 +107,9 @@ func New(cfg Config, mcpSrv *mcpserver.MCPServer, log *slog.Logger) (*Server, er
 		s.grants = g
 	}
 	mux := http.NewServeMux()
-	s.routes(mux, cfg, mcpSrv)
+	if err := s.routes(mux, cfg, mcpSrv); err != nil {
+		return nil, err
+	}
 	s.http = &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           traced(mux),

@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/giantswarm/mcp-toolkit/httpx"
 	"github.com/giantswarm/mcp-toolkit/telemetry/metrics"
 	"github.com/giantswarm/mcp-toolkit/telemetry/tracing"
 	"github.com/spf13/cobra"
@@ -164,17 +165,17 @@ environment variable named next to it; flags win over the environment.`,
 	f.DurationVar(&o.checkTimeout, "access-check-timeout", envDuration("WORKSPACE_MANAGER_ACCESS_CHECK_TIMEOUT", authorize.DefaultCheckTimeout), "How long authorize_workspace waits for the providers' answers about the person's access before it refuses, saying so, a Go duration; below the MCP client's tool timeout (muster's MCPServer `timeout`, 30s by default) (WORKSPACE_MANAGER_ACCESS_CHECK_TIMEOUT)")
 	f.DurationVar(&o.refreshAfter, "sync-refresh-after", envDuration("WORKSPACE_MANAGER_SYNC_REFRESH_AFTER", authorize.DefaultRefreshAfter), "The refresh threshold: authorize_workspace requests a sync of a workspace whose last sync is older, without the Session waiting for it, a Go duration (WORKSPACE_MANAGER_SYNC_REFRESH_AFTER)")
 	f.StringVar(&o.mcpPath, "mcp-path", envOr("WORKSPACE_MANAGER_MCP_PATH", "/mcp"), "MCP endpoint path (WORKSPACE_MANAGER_MCP_PATH)")
-	f.BoolVar(&o.oauthEnabled, "enable-oauth", envBool("WORKSPACE_MANAGER_OAUTH_ENABLED", false), "Require an OAuth 2.1 bearer token on the MCP endpoint, validated against Dex (mcp-oauth); the caller's identity and Dex token travel with every request, and a request without a Dex token is refused (WORKSPACE_MANAGER_OAUTH_ENABLED)")
-	f.StringVar(&o.oauthBaseURL, "oauth-base-url", envOr("WORKSPACE_MANAGER_OAUTH_BASE_URL", ""), "Public base URL of this server: the issuer of its OAuth metadata, https or loopback http (WORKSPACE_MANAGER_OAUTH_BASE_URL)")
-	f.StringVar(&o.dexIssuerURL, "dex-issuer-url", envOr("DEX_ISSUER_URL", ""), "Dex issuer URL (DEX_ISSUER_URL)")
-	f.StringVar(&o.dexClientID, "dex-client-id", envOr("DEX_CLIENT_ID", ""), "Dex client ID (DEX_CLIENT_ID)")
-	f.StringVar(&o.dexClientSecret, "dex-client-secret", envOr("DEX_CLIENT_SECRET", ""), "Dex client secret; prefer the environment (DEX_CLIENT_SECRET)")
-	f.StringVar(&o.dexCAFile, "dex-ca-file", envOr("DEX_CA_FILE", ""), "PEM CA bundle of a Dex with a private certificate; verifies discovery, token and JWKS calls (DEX_CA_FILE)")
+	f.BoolVar(&o.oauthEnabled, "enable-oauth", envBool("WORKSPACE_MANAGER_OAUTH_ENABLED", false), "Require an OAuth 2.1 bearer token on the MCP endpoint, validated against Dex (mcp-oauth); the caller's identity and Dex token travel with every request, and a request without a Dex token is refused. mcp-oauth's OAUTH_* variables configure it: OAUTH_ISSUER, OAUTH_DEX_ISSUER_URL, OAUTH_DEX_CLIENT_ID, OAUTH_DEX_CLIENT_SECRET(_FILE), OAUTH_DEX_CA_FILE, OAUTH_TRUSTED_AUDIENCES or OAUTH_TRUSTED_ISSUERS, OAUTH_AUTHORIZATION_SERVERS, … (WORKSPACE_MANAGER_OAUTH_ENABLED)")
+	f.StringVar(&o.oauthBaseURL, "oauth-base-url", envOr("WORKSPACE_MANAGER_OAUTH_BASE_URL", ""), "Deprecated: set OAUTH_ISSUER (WORKSPACE_MANAGER_OAUTH_BASE_URL)")
+	f.StringVar(&o.dexIssuerURL, "dex-issuer-url", envOr("DEX_ISSUER_URL", ""), "Deprecated: set OAUTH_DEX_ISSUER_URL (DEX_ISSUER_URL)")
+	f.StringVar(&o.dexClientID, "dex-client-id", envOr("DEX_CLIENT_ID", ""), "Deprecated: set OAUTH_DEX_CLIENT_ID (DEX_CLIENT_ID)")
+	f.StringVar(&o.dexClientSecret, "dex-client-secret", envOr("DEX_CLIENT_SECRET", ""), "Deprecated: set OAUTH_DEX_CLIENT_SECRET (DEX_CLIENT_SECRET)")
+	f.StringVar(&o.dexCAFile, "dex-ca-file", envOr("DEX_CA_FILE", ""), "Deprecated: set OAUTH_DEX_CA_FILE (DEX_CA_FILE)")
 	f.BoolVar(&o.dexAllowPrivateIP, "allow-private-oauth-urls", envBool("WORKSPACE_MANAGER_OAUTH_ALLOW_PRIVATE_URLS", false), "Deprecated, no effect: the Dex client reaches private addresses and follows HTTP_PROXY, HTTPS_PROXY and NO_PROXY without it (WORKSPACE_MANAGER_OAUTH_ALLOW_PRIVATE_URLS)")
-	f.StringVar(&o.oauthTrustedAudiences, "oauth-trusted-audiences", envOr("OAUTH_TRUSTED_AUDIENCES", ""), "Comma-separated OAuth client IDs whose Dex id_tokens are accepted as bearer tokens: the platform client and the audiences muster requires, which every forwarded token carries (OAUTH_TRUSTED_AUDIENCES)")
+	f.StringVar(&o.oauthTrustedAudiences, "oauth-trusted-audiences", envOr("OAUTH_TRUSTED_AUDIENCES", ""), "Deprecated: set OAUTH_TRUSTED_AUDIENCES")
 	f.BoolVar(&o.ssoAllowPrivateIPs, "sso-allow-private-ips", envBool("SSO_ALLOW_PRIVATE_IPS", false), "Deprecated, no effect: the issuer host's JWKS endpoint may resolve to a private address without it; list any other JWKS host in --sso-allow-private-ip-jwks-hosts (SSO_ALLOW_PRIVATE_IPS)")
-	f.StringVar(&o.ssoAllowPrivateIPJWKSHosts, "sso-allow-private-ip-jwks-hosts", envOr("SSO_ALLOW_PRIVATE_IP_JWKS_HOSTS", ""), "Comma-separated hosts, other than the issuer's own, whose JWKS may resolve to an RFC 1918 or RFC 4193 address: a jwks_uri the IdP's discovery document puts on another host. Loopback and link-local stay refused (SSO_ALLOW_PRIVATE_IP_JWKS_HOSTS)")
-	f.BoolVar(&o.allowPublicClientRegistration, "allow-public-client-registration", envBool("WORKSPACE_MANAGER_OAUTH_ALLOW_PUBLIC_REGISTRATION", false), "Accept unauthenticated dynamic client registration; labs only (WORKSPACE_MANAGER_OAUTH_ALLOW_PUBLIC_REGISTRATION)")
+	f.StringVar(&o.ssoAllowPrivateIPJWKSHosts, "sso-allow-private-ip-jwks-hosts", envOr("SSO_ALLOW_PRIVATE_IP_JWKS_HOSTS", ""), "Deprecated: set OAUTH_ALLOW_PRIVATE_IP_JWKS_HOSTS (SSO_ALLOW_PRIVATE_IP_JWKS_HOSTS)")
+	f.BoolVar(&o.allowPublicClientRegistration, "allow-public-client-registration", envBool("WORKSPACE_MANAGER_OAUTH_ALLOW_PUBLIC_REGISTRATION", false), "Deprecated: set OAUTH_ALLOW_PUBLIC_CLIENT_REGISTRATION (WORKSPACE_MANAGER_OAUTH_ALLOW_PUBLIC_REGISTRATION)")
 	return cmd
 }
 
@@ -278,18 +279,15 @@ func runServe(ctx context.Context, o *serveOptions) error {
 	// Readiness waits for the providers' first answer: a replica the Service
 	// sends a Session start to reaches them.
 	reach := &provider.Reach{Instances: providers, Wait: o.readyWait, Logger: log}
-	srvCfg := server.Config{Addr: o.listen, MCPPath: o.mcpPath, Ready: reach.Ready, Drain: o.drain}
+	srvCfg := server.Config{Addr: o.listen, MCPPath: o.mcpPath, Ready: reach.Ready, Drain: o.drain, Origins: httpx.OriginPolicyFromEnv()}
+	issuer := ""
 	if o.oauthEnabled {
-		srvCfg.OAuth = &server.OAuthConfig{
-			BaseURL:                       o.oauthBaseURL,
-			DexIssuerURL:                  o.dexIssuerURL,
-			DexClientID:                   o.dexClientID,
-			DexClientSecret:               o.dexClientSecret,
-			DexCAFile:                     o.dexCAFile,
-			TrustedAudiences:              splitList(o.oauthTrustedAudiences),
-			AllowPrivateIPJWKSHosts:       splitList(o.ssoAllowPrivateIPJWKSHosts),
-			AllowPublicClientRegistration: o.allowPublicClientRegistration,
+		settings, err := loadOAuthSettings(o, log)
+		if err != nil {
+			return fmt.Errorf("oauth: %w", err)
 		}
+		srvCfg.OAuth = &server.OAuthConfig{Settings: settings}
+		issuer = settings.Server.Issuer
 	}
 	apiCfg := api.Config{Kube: clients, Namespace: o.namespace, Providers: providers, Organizations: orgs, Sizing: ctlCfg.Sizing}
 	if o.managerNamespace != "" {
@@ -314,7 +312,7 @@ func runServe(ctx context.Context, o *serveOptions) error {
 		if len(providers) == 0 || srvCfg.OAuth == nil || o.managerNamespace == "" {
 			return fmt.Errorf("--grant-signing-key needs providers, --enable-oauth and --manager-namespace")
 		}
-		if apiCfg.Authorizer, srvCfg.JWKS, err = workspaceGrants(ctx, o, grants, clients, orgs, providers, log); err != nil {
+		if apiCfg.Authorizer, srvCfg.JWKS, err = workspaceGrants(ctx, o, issuer, grants, clients, orgs, providers, log); err != nil {
 			return err
 		}
 	}
@@ -442,9 +440,9 @@ func (o *serveOptions) controllerConfig() (controller.Config, error) {
 }
 
 // workspaceGrants builds authorize_workspace and the grant's JWKS, the grant
-// issued by this server's public URL. The signing key is read now, so a missing or
+// issued by this server's public URL, issuer. The signing key is read now, so a missing or
 // unusable key fails the start instead of the first grant.
-func workspaceGrants(ctx context.Context, o *serveOptions, grants muster.Grants, clients kube.Client, orgs workspace.Organizations,
+func workspaceGrants(ctx context.Context, o *serveOptions, issuer string, grants muster.Grants, clients kube.Client, orgs workspace.Organizations,
 	providers []provider.Instance, log *slog.Logger,
 ) (*authorize.Authorizer, http.Handler, error) {
 	name, key, ok := strings.Cut(o.grantSigningKey, "/")
@@ -469,7 +467,7 @@ func workspaceGrants(ctx context.Context, o *serveOptions, grants muster.Grants,
 		Namespace:      o.namespace,
 		Instances:      providers,
 		Grants:         grants,
-		Signer:         &grant.Signer{Keys: keys, Issuer: o.oauthBaseURL, Audience: o.grantAudience, TTL: o.grantTTL},
+		Signer:         &grant.Signer{Keys: keys, Issuer: issuer, Audience: o.grantAudience, TTL: o.grantTTL},
 		Broker:         o.grantBroker,
 		AgentNamespace: o.grantAgentNamespace,
 		CheckTimeout:   o.checkTimeout,

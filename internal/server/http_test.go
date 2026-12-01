@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/giantswarm/mcp-toolkit/httpx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -41,20 +42,77 @@ func postMCP(t *testing.T, url, session, body string) *http.Response {
 	return resp
 }
 
-// A session begun on one replica continues on another: the chart may run two
-// replicas behind one Service, and muster's requests land on either.
-func TestSessionMovesBetweenReplicas(t *testing.T) {
+// The endpoint is stateless: initialize hands out no session ID and any
+// replica answers the next request, so the chart may run two replicas behind
+// one Service and muster's requests land on either.
+func TestAnyReplicaAnswers(t *testing.T) {
 	a, b := newTestServer(t), newTestServer(t)
 
 	resp := postMCP(t, a.URL, "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}`)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
-	session := resp.Header.Get("Mcp-Session-Id")
-	require.NotEmpty(t, session)
+	require.Empty(t, resp.Header.Get("Mcp-Session-Id"))
 
-	resp = postMCP(t, b.URL, session, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+	resp = postMCP(t, b.URL, "", `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
 	assert.Equal(t, http.StatusAccepted, resp.StatusCode)
-	resp = postMCP(t, b.URL, session, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+	resp = postMCP(t, b.URL, "", `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
+}
+
+// A browser on another origin is refused unless its origin is trusted
+// (MCP_ALLOWED_ORIGINS); a client that sends no Origin is not a browser.
+func TestMCPRefusesForeignOrigins(t *testing.T) {
+	list := `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
+	call := func(ts *httptest.Server, origin string) int {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, ts.URL+"/mcp", strings.NewReader(list))
+		require.NoError(t, err)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+
+	ts := newTestServer(t)
+	assert.Equal(t, http.StatusOK, call(ts, ""))
+	assert.Equal(t, http.StatusForbidden, call(ts, "https://evil.example.com"))
+
+	srv, err := New(Config{Addr: "127.0.0.1:0", Origins: httpx.OriginPolicy{TrustedOrigins: []string{"https://portal.example.com"}}},
+		api.NewMCPServer(api.Config{}, "test"), quiet())
+	require.NoError(t, err)
+	trusted := httptest.NewServer(srv.Handler())
+	t.Cleanup(trusted.Close)
+	assert.Equal(t, http.StatusOK, call(trusted, "https://portal.example.com"))
+	assert.Equal(t, http.StatusForbidden, call(trusted, "https://evil.example.com"))
+}
+
+// A proxy in the same pod that keeps the public Host reaches the loopback
+// listener only when that host is allowed (MCP_ALLOWED_HOSTS).
+func TestMCPAllowedHosts(t *testing.T) {
+	list := `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
+	call := func(ts *httptest.Server) int {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, ts.URL+"/mcp", strings.NewReader(list))
+		require.NoError(t, err)
+		req.Host = "workspace-manager.example.com"
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+
+	assert.Equal(t, http.StatusForbidden, call(newTestServer(t)), "a foreign Host on loopback")
+
+	srv, err := New(Config{Addr: "127.0.0.1:0", Origins: httpx.OriginPolicy{AllowedHosts: []string{"workspace-manager.example.com"}}},
+		api.NewMCPServer(api.Config{}, "test"), quiet())
+	require.NoError(t, err)
+	allowed := httptest.NewServer(srv.Handler())
+	t.Cleanup(allowed.Close)
+	assert.Equal(t, http.StatusOK, call(allowed))
 }
 
 // A body beyond the bound is refused, and the endpoint keeps answering.

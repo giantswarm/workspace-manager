@@ -23,7 +23,7 @@ import (
 // tools; a call nobody authenticated asks no provider.
 func TestProviderAppGrants(t *testing.T) {
 	idp := newFakeIdP(t)
-	cfg := idp.config()
+	cfg := idp.config(t)
 	github := &countingKind{Kind: personKind{"ghu_alice": "alice"}}
 	gitlab := &countingKind{Kind: personKind{"glpat_alice": "alice"}}
 	grants := &Grants{Apps: []provider.Instance{{Name: "github", Kind: github}, {Name: "gitlab", Kind: gitlab}}}

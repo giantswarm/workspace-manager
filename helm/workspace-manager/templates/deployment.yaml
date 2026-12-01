@@ -91,26 +91,11 @@ spec:
             {{- end }}
             {{- if .Values.oauth.enabled }}
             - --enable-oauth=true
-            - --oauth-base-url={{ include "workspace-manager.oauthBaseURL" . }}
-            - --dex-issuer-url={{ include "workspace-manager.oauthDexIssuerURL" . }}
-            - --dex-client-id={{ include "workspace-manager.oauthDexClientID" . }}
-            {{- with include "workspace-manager.oauthTrustedAudiences" . }}
-            - --oauth-trusted-audiences={{ . }}
-            {{- end }}
             {{- if .Values.oauth.dex.allowPrivateURLs }}
             - --allow-private-oauth-urls=true
             {{- end }}
-            {{- if include "workspace-manager.oauthDexCASecretName" . }}
-            - --dex-ca-file=/etc/workspace-manager/idp-ca/{{ include "workspace-manager.oauthDexCASecretKey" . }}
-            {{- end }}
             {{- if .Values.oauth.sso.allowPrivateIPs }}
             - --sso-allow-private-ips=true
-            {{- end }}
-            {{- with .Values.oauth.sso.allowPrivateIPJWKSHosts }}
-            - --sso-allow-private-ip-jwks-hosts={{ join "," . }}
-            {{- end }}
-            {{- if .Values.oauth.allowPublicClientRegistration }}
-            - --allow-public-client-registration=true
             {{- end }}
             {{- if .Values.providers }}
             {{- with .Values.muster.mcpServer.auth.providerApps }}
@@ -153,11 +138,36 @@ spec:
                 fieldRef:
                   fieldPath: metadata.name
             {{- if .Values.oauth.enabled }}
-            - name: DEX_CLIENT_SECRET
+            {{- /* mcp-oauth's settings (oauthconfig.SettingsFromEnv). */}}
+            - name: OAUTH_ISSUER
+              value: {{ include "workspace-manager.oauthBaseURL" . | quote }}
+            - name: OAUTH_PROVIDER
+              value: dex
+            - name: OAUTH_DEX_ISSUER_URL
+              value: {{ include "workspace-manager.oauthDexIssuerURL" . | quote }}
+            - name: OAUTH_DEX_CLIENT_ID
+              value: {{ include "workspace-manager.oauthDexClientID" . | quote }}
+            - name: OAUTH_DEX_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
                   name: {{ include "workspace-manager.oauthSecretName" . }}
                   key: dex-client-secret
+            {{- if include "workspace-manager.oauthDexCASecretName" . }}
+            - name: OAUTH_DEX_CA_FILE
+              value: /etc/workspace-manager/idp-ca/{{ include "workspace-manager.oauthDexCASecretKey" . }}
+            {{- end }}
+            {{- with include "workspace-manager.oauthTrustedAudiences" . }}
+            - name: OAUTH_TRUSTED_AUDIENCES
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.oauth.sso.allowPrivateIPJWKSHosts }}
+            - name: OAUTH_ALLOW_PRIVATE_IP_JWKS_HOSTS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- if .Values.oauth.allowPublicClientRegistration }}
+            - name: OAUTH_ALLOW_PUBLIC_CLIENT_REGISTRATION
+              value: "true"
+            {{- end }}
             {{- end }}
             {{- with .Values.observability.otel }}
             {{- if .endpoint }}

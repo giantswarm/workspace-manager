@@ -3,6 +3,7 @@ package server
 import (
 	"net/http"
 
+	"github.com/giantswarm/mcp-toolkit/httpx"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 
 	"github.com/giantswarm/workspace-manager/internal/grant"
@@ -10,7 +11,7 @@ import (
 
 // routes registers every route of the listener: this file is the one place a
 // new endpoint is added.
-func (s *Server) routes(mux *http.ServeMux, cfg Config, mcpSrv *mcpserver.MCPServer) {
+func (s *Server) routes(mux *http.ServeMux, cfg Config, mcpSrv *mcpserver.MCPServer) error {
 	mux.HandleFunc("GET /healthz", ok)
 	// Readiness does not track the API server or Dex: the endpoint must stay
 	// reachable so clients read a failure from the tool result instead of an
@@ -28,12 +29,22 @@ func (s *Server) routes(mux *http.ServeMux, cfg Config, mcpSrv *mcpserver.MCPSer
 		mux.Handle("GET "+grant.JWKSPath, cfg.JWKS)
 	}
 
-	// mcp-go's default session manager issues session IDs without keeping
-	// them, so any replica answers any request of a session. mcp-go reads a
-	// POST body whole before validating it (CVE-2026-108859): the bound keeps
-	// that read small.
-	mcpHandler := mcpserver.NewStreamableHTTPServer(mcpSrv, mcpserver.WithEndpointPath(cfg.MCPPath))
-	mux.Handle(cfg.MCPPath, http.MaxBytesHandler(s.guard(mcpHandler), maxMCPBodyBytes))
+	// The endpoint is stateless: it hands out no session ID, so any replica
+	// answers any request. Cross-origin browser requests and, on a loopback
+	// listener, a foreign Host are refused unless cfg.Origins allows them.
+	// mcp-go reads a POST body whole before validating it (CVE-2026-108859):
+	// the bound keeps that read small.
+	mcpHandler := mcpserver.NewStreamableHTTPServer(mcpSrv,
+		mcpserver.WithEndpointPath(cfg.MCPPath),
+		mcpserver.WithStateLess(true),
+		mcpserver.WithAllowedHosts(cfg.Origins.AllowedHosts...),
+	)
+	protected, err := httpx.ProtectOriginWith(s.guard(mcpHandler), cfg.Origins)
+	if err != nil {
+		return err
+	}
+	mux.Handle(cfg.MCPPath, http.MaxBytesHandler(protected, maxMCPBodyBytes))
+	return nil
 }
 
 // maxMCPBodyBytes bounds an MCP request body.

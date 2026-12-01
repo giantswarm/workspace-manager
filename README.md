@@ -16,13 +16,21 @@ workspace-manager validates as an OAuth 2.1
 resource server ([mcp-oauth](https://github.com/giantswarm/mcp-oauth)).
 The caller's identity and Dex token travel with every request, and a request
 without one is refused with 401. The manager checks the caller's Organization
-from that identity and writes with its own ServiceAccount.
+from that identity and writes with its own ServiceAccount. mcp-oauth's
+`OAUTH_*` variables configure the OAuth server (`oauthconfig.SettingsFromEnv`:
+`OAUTH_ISSUER`, `OAUTH_DEX_ISSUER_URL`, `OAUTH_DEX_CLIENT_ID`,
+`OAUTH_DEX_CLIENT_SECRET`, `OAUTH_DEX_CA_FILE`, `OAUTH_TRUSTED_AUDIENCES` or
+`OAUTH_TRUSTED_ISSUERS`, `OAUTH_AUTHORIZATION_SERVERS`, …). The earlier flags
+(`--oauth-base-url`, `--dex-*`, `--oauth-trusted-audiences`,
+`--sso-allow-private-ip-jwks-hosts`, `--allow-public-client-registration`) and
+their variables keep working, deprecated, and log the variable that replaces
+them; an `OAUTH_*` variable wins over them.
 
 ## Endpoints
 
 | Path | Purpose |
 |---|---|
-| `/mcp` | MCP over streamable HTTP; behind the OAuth guard when `--enable-oauth` |
+| `/mcp` | MCP over stateless streamable HTTP (no `Mcp-Session-Id`, any replica answers); behind the OAuth guard when `--enable-oauth`. Cross-origin browser requests and, on a loopback listener, a foreign `Host` are refused unless `MCP_ALLOWED_ORIGINS` or `MCP_ALLOWED_HOSTS` lists them |
 | `/healthz`, `/readyz` | Probes, always open |
 | `/.well-known/oauth-*`, `/oauth/*` | OAuth metadata and this server's own OAuth flow, with `--enable-oauth` |
 | `GET /.well-known/jwks.json` | The workspace grant's verification keys, unauthenticated, with providers, `--enable-oauth` and `--grant-signing-key` (below) |

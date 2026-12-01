@@ -226,21 +226,14 @@ func (p *privateIdP) idToken(t *testing.T, aud []string) string {
 	return tok
 }
 
-func (p *privateIdP) config(jwksHosts ...string) OAuthConfig {
-	return OAuthConfig{
-		BaseURL:                 "http://localhost:8080",
-		DexIssuerURL:            p.issuer,
-		DexClientID:             "agent-platform",
-		DexClientSecret:         "lab-only",
-		DexCAFile:               p.caFile,
-		TrustedAudiences:        []string{"agent-platform"},
-		AllowPrivateIPJWKSHosts: jwksHosts,
-	}
+func (p *privateIdP) config(t *testing.T, jwksHosts ...string) OAuthConfig {
+	return OAuthConfig{Settings: dexSettings(t, p.issuer, p.caFile, jwksHosts...)}
 }
 
 // callThroughChain sends one request with bearer through the production
-// newOAuth and protect chain and returns the status and the caller seen.
-func callThroughChain(t *testing.T, cfg OAuthConfig, bearer string) (int, string) {
+// newOAuth and protect chain and returns the status, the caller seen and the
+// Dex token the request carried.
+func callThroughChain(t *testing.T, cfg OAuthConfig, bearer string) (int, string, string) {
 	t.Helper()
 	o, err := newOAuth(cfg, "/mcp", quiet())
 	require.NoError(t, err)
@@ -249,9 +242,10 @@ func callThroughChain(t *testing.T, cfg OAuthConfig, bearer string) (int, string
 		defer cancel()
 		o.shutdown(ctx)
 	})
-	var caller string
+	var caller, token string
 	h := o.protect(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		caller = identity.Caller(r.Context())
+		token, _ = identity.TokenFromContext(r.Context())
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	req := httptest.NewRequest(http.MethodGet, "/mcp", nil)
@@ -260,7 +254,7 @@ func callThroughChain(t *testing.T, cfg OAuthConfig, bearer string) (int, string
 	}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	return rec.Code, caller
+	return rec.Code, caller, token
 }
 
 // TestForwardedTokenThroughTheProductionChain validates a forwarded id_token
@@ -269,14 +263,16 @@ func callThroughChain(t *testing.T, cfg OAuthConfig, bearer string) (int, string
 func TestForwardedTokenThroughTheProductionChain(t *testing.T) {
 	idp := newPrivateIdP(t, "")
 
-	code, caller := callThroughChain(t, idp.config(), idp.idToken(t, []string{"agent-platform"}))
+	bearer := idp.idToken(t, []string{"agent-platform"})
+	code, caller, token := callThroughChain(t, idp.config(t), bearer)
 	require.Equal(t, http.StatusNoContent, code)
 	require.Equal(t, "admin@lab.local", caller)
+	require.Equal(t, bearer, token, "the forwarded ID token travels with the request")
 
-	code, _ = callThroughChain(t, idp.config(), idp.idToken(t, []string{"someone-else"}))
+	code, _, _ = callThroughChain(t, idp.config(t), idp.idToken(t, []string{"someone-else"}))
 	require.Equal(t, http.StatusUnauthorized, code, "an untrusted audience is refused")
 
-	code, _ = callThroughChain(t, idp.config(), "")
+	code, _, _ = callThroughChain(t, idp.config(t), "")
 	require.Equal(t, http.StatusUnauthorized, code, "no token, no MCP")
 }
 
@@ -287,10 +283,10 @@ func TestJWKSOnAnotherPrivateHost(t *testing.T) {
 	idp := newPrivateIdP(t, privateKeysHost)
 	token := idp.idToken(t, []string{"agent-platform"})
 
-	code, _ := callThroughChain(t, idp.config(), token)
+	code, _, _ := callThroughChain(t, idp.config(t), token)
 	require.Equal(t, http.StatusUnauthorized, code, "an unlisted private JWKS host is refused")
 
-	code, caller := callThroughChain(t, idp.config(privateKeysHost), token)
+	code, caller, _ := callThroughChain(t, idp.config(t, privateKeysHost), token)
 	require.Equal(t, http.StatusNoContent, code)
 	require.Equal(t, "admin@lab.local", caller)
 }
@@ -300,7 +296,7 @@ func TestJWKSOnAnotherPrivateHost(t *testing.T) {
 // Dex on a private address.
 func TestAuthenticatedMCPInitialize(t *testing.T) {
 	idp := newPrivateIdP(t, "")
-	cfg := idp.config()
+	cfg := idp.config(t)
 	srv, err := New(Config{Addr: "127.0.0.1:0", OAuth: &cfg}, api.NewMCPServer(api.Config{}, "test"), quiet())
 	require.NoError(t, err)
 	t.Cleanup(func() {
@@ -323,7 +319,7 @@ func TestAuthenticatedMCPInitialize(t *testing.T) {
 	raw, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, resp.StatusCode, string(raw))
-	require.NotEmpty(t, resp.Header.Get("Mcp-Session-Id"), "the session starts")
+	require.Empty(t, resp.Header.Get("Mcp-Session-Id"), "the endpoint is stateless")
 	require.Contains(t, string(raw), `"protocolVersion"`)
 	require.NotContains(t, string(raw), `"error"`)
 }
