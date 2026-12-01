@@ -23,10 +23,12 @@ Every MCP call needs a Dex token whose audience is one of {{ $oauth.trustedAudie
   "oauth.sso.allowPrivateIPJWKSHosts" (list $o.sso.allowPrivateIPJWKSHosts "the allowPrivateIPJWKSHosts of an oauth.resourceServer.trustedIssuers entry")
   "oauth.allowPublicClientRegistration" (list $o.allowPublicClientRegistration "nothing: MCP clients register with client ID metadata documents")
   "oauth.dex.allowPrivateURLs" (list $o.dex.allowPrivateURLs "nothing: it has no effect")
-  "oauth.sso.allowPrivateIPs" (list $o.sso.allowPrivateIPs "nothing: it has no effect") }}
+  "oauth.sso.allowPrivateIPs" (list $o.sso.allowPrivateIPs "nothing: it has no effect")
+  "networkPolicy.ingressNamespaces" (list .Values.networkPolicy.ingressNamespaces "networkPolicy.gatewayPeers")
+  "networkPolicy.metricsNamespaces" (list .Values.networkPolicy.metricsNamespaces "networkPolicy.metricsPeers") }}
 {{- $set := list }}
-{{- range $key := keys $deprecated | sortAlpha }}{{ if index $deprecated $key 0 }}{{ $set = append $set $key }}{{ end }}{{ end }}
-{{- if and $o.enabled $set }}
+{{- range $key := keys $deprecated | sortAlpha }}{{ if index $deprecated $key 0 }}{{ if or $o.enabled (hasPrefix "networkPolicy." $key) }}{{ $set = append $set $key }}{{ end }}{{ end }}{{ end }}
+{{- if $set }}
 
 Deprecated values, still accepted (see UPGRADE.md):
 {{- range $set }}

@@ -62,12 +62,18 @@ Manages the Agent Platform's workspaces, the sources agent sessions work on and 
 | oauth.resourceServer.resource | string | `""` | The main protected resource, by its full URL (`OAUTH_RESOURCE`). Empty uses the issuer. |
 | oauth.resourceServer.authorizationServers | list | `[]` | Issuer identifiers the resource metadata advertises (`OAUTH_AUTHORIZATION_SERVERS`, RFC 9728 `authorization_servers`): this server's issuer or a trusted issuer. Empty advertises this server's issuer; required with `authorizationServer.enabled` false, since MCP clients find the authorization server here. |
 | oauth.resourceServer.trustedIssuers | list | `[]` | The issuers whose JWTs are accepted (`OAUTH_TRUSTED_ISSUERS`). A trust anchor: set it only from the release's own values or a GitOps-managed ConfigMap that only installation administrators write. Each entry: `issuer`, `jwksURI` and `audiences` (required), `subjectClaim` (`sub` or `email`), `acceptedTypHeaders`, `allowedClaims`, `allowPrivateIPJWKSHosts`, `openIDProvider` (true for the provider people sign in with, whose bearers are their ID tokens), and `certificateAuthority` with a `secretKeyRef` or `configMapKeyRef` (`name`, `key`). A Dex on a private address lists its JWKS host in `allowPrivateIPJWKSHosts`. Empty accepts Dex's ID tokens for the deprecated `oauth.trustedAudiences` (`OAUTH_TRUSTED_AUDIENCES`). |
+| oauth.resourceServer.requireResourceAccessTokens | bool | `false` | Accept only tokens whose audience names this server's resource (`OAUTH_REQUIRE_RESOURCE_ACCESS_TOKENS`), as MCP requires. Off while the platform forwards ID tokens (giantswarm/giantswarm#39102). |
 | oauth.authorizationServer.enabled | bool | `true` | Run the authorization server. Off makes workspace-manager a resource server only (`OAUTH_ENABLE_AUTHORIZATION_SERVER=false`): every token comes from `resourceServer.trustedIssuers`, and no Dex client or secret is needed. |
 | oauth.authorizationServer.issuer | string | `""` | Public base URL of this server, the issuer of its tokens, metadata and workspace grants (`OAUTH_ISSUER`; https, or http on loopback). Empty uses the deprecated `oauth.baseURL`, else `https://<fullname>.<global.domain>`. |
+| oauth.authorizationServer.upstream.type | string | `""` | The OpenID Provider people sign in with (`OAUTH_PROVIDER`): only `dex`, since the caller's Organization is checked from Dex's ID token. Empty is `dex`. |
 | oauth.authorizationServer.upstream.issuer | string | `""` | Dex issuer URL (`OAUTH_DEX_ISSUER_URL`). Empty uses the deprecated `oauth.dex.issuerURL`, else `global.identity.issuerUrl`. |
 | oauth.authorizationServer.upstream.client.id | string | `""` | OAuth client ID at Dex (`OAUTH_DEX_CLIENT_ID`). Empty uses the deprecated `oauth.dex.clientID`, else `global.identity.clientId`. |
 | oauth.authorizationServer.upstream.client.secretKeyRef | object | `{"key":"client-secret","name":""}` | Secret key with the client secret (`OAUTH_DEX_CLIENT_SECRET`). Empty name uses the deprecated `oauth.existingSecret` (key `dex-client-secret`), else `global.identity.existingSecret`, else a Secret from the deprecated `oauth.dex.clientSecret`. |
 | oauth.authorizationServer.upstream.certificateAuthority.secretKeyRef | object | `{"key":"ca.crt","name":""}` | Secret key with the CA of a Dex that serves a private certificate (`OAUTH_DEX_CA_FILE`). Empty name uses the deprecated `oauth.dex.caSecret`, else `global.identity.ca`. |
+| oauth.authorizationServer.dynamicClientRegistration.enabled | bool | `true` | Serve RFC 7591 dynamic client registration (`OAUTH_ENABLE_DYNAMIC_CLIENT_REGISTRATION`). MCP 2026-07-28 deprecates it in favour of client ID metadata documents; it stays on for clients that still register this way. |
+| oauth.authorizationServer.dynamicClientRegistration.initialAccessToken.secretKeyRef | object | `{"key":"token","name":""}` | Secret key with the RFC 7591 initial access token a registration must present (mcp-oauth reads it from `OAUTH_INITIAL_ACCESS_TOKEN_FILE`). |
+| oauth.authorizationServer.clientIDMetadataDocuments.enabled | bool | `true` | Accept URL client IDs (client ID metadata documents) (`OAUTH_ENABLE_CLIENT_ID_METADATA_DOCUMENTS`). |
+| oauth.authorizationServer.storage.type | string | `"memory"` | Token storage (`OAUTH_STORAGE_BACKEND`). Memory loses every session on restart and needs one replica. |
 | oauth.baseURL | string | `""` | Deprecated: use `authorizationServer.issuer`. |
 | oauth.dex.issuerURL | string | `""` | Deprecated: use `authorizationServer.upstream.issuer`. |
 | oauth.dex.clientID | string | `""` | Deprecated: use `authorizationServer.upstream.client.id`. |
@@ -100,11 +106,13 @@ Manages the Agent Platform's workspaces, the sources agent sessions work on and 
 | muster.mcpServer.auth.authorizationServer.clientCredentialsSecretRef.namespace | string | `""` | Namespace of that Secret; empty is the release namespace. |
 | muster.mcpServer.auth.authorizationServer.grantScope | string | `"subject"` | `subject`: the grant belongs to the person, not to one login session. |
 | networkPolicy.enabled | bool | `false` | Create a Kubernetes NetworkPolicy for the pod (off when an umbrella chart renders the policies). |
-| networkPolicy.ingressNamespaces | list | `[]` | Namespaces allowed to reach the MCP endpoint (label kubernetes.io/metadata.name). Empty allows ingress from the release namespace only. |
+| networkPolicy.gatewayPeers | list | `[{"podSelector":{"matchLabels":{"app.kubernetes.io/name":"muster"}}},{"podSelector":{"matchLabels":{"app.kubernetes.io/name":"agentgateway"}}}]` | NetworkPolicy peers allowed to reach the MCP endpoint and the grant key set. Pod selectors alone match the release namespace. With `grant.signingKey` the kagent controller in `kagent.namespace` is allowed too, for the key set its Session admission reads. Add the gateway's data plane when an HTTPRoute exposes the server. |
+| networkPolicy.ingressNamespaces | list | `[]` | Deprecated: list the peers in `gatewayPeers`. Additional namespaces allowed to reach the MCP endpoint; each allows all its pods (label kubernetes.io/metadata.name). |
 | networkPolicy.allowKubeAPI | bool | `true` | Allow egress to the Kubernetes API server. |
 | networkPolicy.allowInternet | bool | `true` | Allow egress on 443 to every destination: Dex (discovery and JWKS). Vanilla NetworkPolicy cannot select by name; narrow with egressCIDRs instead when the addresses are known. |
 | networkPolicy.egressCIDRs | list | `[]` | Extra egress CIDRs. |
-| networkPolicy.metricsNamespaces | list | `["kube-system"]` | Namespaces allowed to scrape the metrics port (label kubernetes.io/metadata.name), when `observability.metrics.enabled`. |
+| networkPolicy.metricsPeers | list | `[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"kube-system"}},"podSelector":{"matchLabels":{"app.kubernetes.io/instance":"alloy-metrics","app.kubernetes.io/name":"alloy"}}}]` | NetworkPolicy peers allowed to scrape the metrics port, when `observability.metrics.enabled`. |
+| networkPolicy.metricsNamespaces | list | `[]` | Deprecated: list the peers in `metricsPeers`. Additional namespaces allowed to scrape the metrics port; each allows all its pods. |
 | serviceAccount.create | bool | `true` | Create a ServiceAccount. |
 | serviceAccount.annotations | object | `{}` | Annotations on the ServiceAccount. |
 | serviceAccount.name | string | `""` | ServiceAccount name (generated when empty). |
@@ -131,7 +139,7 @@ Manages the Agent Platform's workspaces, the sources agent sessions work on and 
 | observability.metrics.port | int | `9464` | Port of the metrics listener, apart from the MCP port so the OAuth guard never covers it. |
 | serviceMonitor.enabled | bool | `false` | Render a ServiceMonitor for the `metrics` port. Also needs `observability.metrics.enabled`. |
 | serviceMonitor.interval | string | `""` | Scrape interval; empty uses the Prometheus Operator default. |
-| serviceMonitor.labels | object | `{}` | Labels on the ServiceMonitor, beside the chart's own. The Giant Swarm observability platform routes a scrape to a Mimir tenant by `observability.giantswarm.io/tenant`; a monitor without it writes to no tenant. |
+| serviceMonitor.labels | object | `{"observability.giantswarm.io/tenant":"giantswarm"}` | Labels on the ServiceMonitor, beside the chart's own. The Giant Swarm observability platform routes a scrape to a Mimir tenant by `observability.giantswarm.io/tenant`; a monitor without it writes to no tenant. |
 | logging.verbose | bool | `false` | Enable debug logging. |
 | extraArgs | list | `[]` | Extra container arguments. |
 | extraEnv | list | `[]` | Extra environment variables. |

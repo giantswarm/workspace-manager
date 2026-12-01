@@ -14,18 +14,35 @@ spec:
     - Ingress
     - Egress
   ingress:
+    {{- if or .Values.networkPolicy.gatewayPeers .Values.networkPolicy.ingressNamespaces .Values.grant.signingKey.name }}
     - from:
-        - podSelector: {}
+        {{- with .Values.networkPolicy.gatewayPeers }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
         {{- range .Values.networkPolicy.ingressNamespaces }}
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: {{ . }}
         {{- end }}
+        {{- if .Values.grant.signingKey.name }}
+        # kagent's Session admission reads the grant key set.
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.kagent.namespace }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: kagent
+              app.kubernetes.io/component: controller
+        {{- end }}
       ports:
         - protocol: TCP
           port: 8080
-    {{- if and .Values.observability.metrics.enabled .Values.networkPolicy.metricsNamespaces }}
+    {{- end }}
+    {{- if and .Values.observability.metrics.enabled (or .Values.networkPolicy.metricsPeers .Values.networkPolicy.metricsNamespaces) }}
     - from:
+        {{- with .Values.networkPolicy.metricsPeers }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
         {{- range .Values.networkPolicy.metricsNamespaces }}
         - namespaceSelector:
             matchLabels:

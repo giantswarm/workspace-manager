@@ -158,6 +158,28 @@ spec:
             - name: OAUTH_DEX_CA_FILE
               value: /etc/workspace-manager/idp-ca/{{ .key }}
             {{- end }}
+            {{- with .Values.oauth.authorizationServer }}
+            {{- if ne .storage.type "memory" }}
+            - name: OAUTH_STORAGE_BACKEND
+              value: {{ .storage.type | quote }}
+            {{- end }}
+            {{- if not .clientIDMetadataDocuments.enabled }}
+            - name: OAUTH_ENABLE_CLIENT_ID_METADATA_DOCUMENTS
+              value: "false"
+            {{- end }}
+            {{- if not .dynamicClientRegistration.enabled }}
+            - name: OAUTH_ENABLE_DYNAMIC_CLIENT_REGISTRATION
+              value: "false"
+            {{- end }}
+            {{- if .dynamicClientRegistration.initialAccessToken.secretKeyRef.name }}
+            - name: OAUTH_INITIAL_ACCESS_TOKEN_FILE
+              value: /etc/workspace-manager/oauth-registration/token
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- if .Values.oauth.resourceServer.requireResourceAccessTokens }}
+            - name: OAUTH_REQUIRE_RESOURCE_ACCESS_TOKENS
+              value: "true"
             {{- end }}
             {{- with $oauth.trustedAudiences }}
             - name: OAUTH_TRUSTED_AUDIENCES
@@ -280,6 +302,8 @@ spec:
             {{- toYaml .Values.resources | nindent 12 }}
           {{- $oauth := dict }}
           {{- if .Values.oauth.enabled }}{{ $oauth = include "workspace-manager.oauth" . | fromJson }}{{ end }}
+          {{- $registration := dict }}
+          {{- if $oauth.authorizationServer }}{{ $registration = .Values.oauth.authorizationServer.dynamicClientRegistration.initialAccessToken.secretKeyRef }}{{ end }}
           volumeMounts:
             - name: tmp
               mountPath: /tmp
@@ -294,6 +318,11 @@ spec:
             {{- if $oauth.upstreamCA }}
             - name: idp-ca
               mountPath: /etc/workspace-manager/idp-ca
+              readOnly: true
+            {{- end }}
+            {{- if $registration.name }}
+            - name: oauth-registration
+              mountPath: /etc/workspace-manager/oauth-registration
               readOnly: true
             {{- end }}
             {{- range $oauth.trustedIssuerCAs }}
@@ -324,6 +353,16 @@ spec:
             items:
               - key: {{ .key }}
                 path: {{ .key }}
+        {{- end }}
+        {{- with $registration }}
+        {{- if .name }}
+        - name: oauth-registration
+          secret:
+            secretName: {{ .name }}
+            items:
+              - key: {{ required "oauth.authorizationServer.dynamicClientRegistration.initialAccessToken.secretKeyRef.key is required with its name" .key }}
+                path: token
+        {{- end }}
         {{- end }}
         {{- range $oauth.trustedIssuerCAs }}
         - name: {{ .volume }}

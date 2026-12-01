@@ -541,15 +541,56 @@
                     "type": "boolean",
                     "description": "Create a Kubernetes NetworkPolicy for the pod (off when an umbrella chart renders the policies)."
                 },
+                "gatewayPeers": {
+                    "type": "array",
+                    "description": "NetworkPolicy peers allowed to reach the MCP endpoint and the grant key set. Pod selectors alone match the release namespace. With `grant.signingKey` the kagent controller in `kagent.namespace` is allowed too, for the key set its Session admission reads. Add the gateway's data plane when an HTTPRoute exposes the server.",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                            "ipBlock": {
+                                "type": "object",
+                                "additionalProperties": true
+                            },
+                            "namespaceSelector": {
+                                "type": "object",
+                                "additionalProperties": true
+                            },
+                            "podSelector": {
+                                "type": "object",
+                                "additionalProperties": true
+                            }
+                        }
+                    }
+                },
                 "ingressNamespaces": {
                     "type": "array",
-                    "description": "Namespaces allowed to reach the MCP endpoint (label kubernetes.io/metadata.name). Empty allows ingress from the release namespace only."
+                    "description": "Deprecated: list the peers in `gatewayPeers`. Additional namespaces allowed to reach the MCP endpoint; each allows all its pods (label kubernetes.io/metadata.name)."
                 },
                 "metricsNamespaces": {
                     "type": "array",
-                    "description": "Namespaces allowed to scrape the metrics port (label kubernetes.io/metadata.name), when `observability.metrics.enabled`.",
+                    "description": "Deprecated: list the peers in `metricsPeers`. Additional namespaces allowed to scrape the metrics port; each allows all its pods."
+                },
+                "metricsPeers": {
+                    "type": "array",
+                    "description": "NetworkPolicy peers allowed to scrape the metrics port, when `observability.metrics.enabled`.",
                     "items": {
-                        "type": "string"
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                            "ipBlock": {
+                                "type": "object",
+                                "additionalProperties": true
+                            },
+                            "namespaceSelector": {
+                                "type": "object",
+                                "additionalProperties": true
+                            },
+                            "podSelector": {
+                                "type": "object",
+                                "additionalProperties": true
+                            }
+                        }
                     }
                 }
             }
@@ -571,6 +612,45 @@
                     "type": "object",
                     "additionalProperties": false,
                     "properties": {
+                        "clientIDMetadataDocuments": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "enabled": {
+                                    "type": "boolean",
+                                    "description": "Accept URL client IDs (client ID metadata documents) (`OAUTH_ENABLE_CLIENT_ID_METADATA_DOCUMENTS`)."
+                                }
+                            }
+                        },
+                        "dynamicClientRegistration": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "enabled": {
+                                    "type": "boolean",
+                                    "description": "Serve RFC 7591 dynamic client registration (`OAUTH_ENABLE_DYNAMIC_CLIENT_REGISTRATION`). MCP 2026-07-28 deprecates it in favour of client ID metadata documents; it stays on for clients that still register this way."
+                                },
+                                "initialAccessToken": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "secretKeyRef": {
+                                            "type": "object",
+                                            "description": "Secret key with the RFC 7591 initial access token a registration must present (mcp-oauth reads it from `OAUTH_INITIAL_ACCESS_TOKEN_FILE`).",
+                                            "additionalProperties": false,
+                                            "properties": {
+                                                "key": {
+                                                    "type": "string"
+                                                },
+                                                "name": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        },
                         "enabled": {
                             "type": "boolean",
                             "description": "Run the authorization server. Off makes workspace-manager a resource server only (`OAUTH_ENABLE_AUTHORIZATION_SERVER=false`): every token comes from `resourceServer.trustedIssuers`, and no Dex client or secret is needed."
@@ -579,10 +659,31 @@
                             "type": "string",
                             "description": "Public base URL of this server, the issuer of its tokens, metadata and workspace grants (`OAUTH_ISSUER`; https, or http on loopback). Empty uses the deprecated `oauth.baseURL`, else `https://<fullname>.<global.domain>`."
                         },
+                        "storage": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "type": {
+                                    "type": "string",
+                                    "description": "Token storage (`OAUTH_STORAGE_BACKEND`). Memory loses every session on restart and needs one replica.",
+                                    "enum": [
+                                        "memory"
+                                    ]
+                                }
+                            }
+                        },
                         "upstream": {
                             "type": "object",
                             "additionalProperties": false,
                             "properties": {
+                                "type": {
+                                    "type": "string",
+                                    "description": "The OpenID Provider people sign in with (`OAUTH_PROVIDER`): only `dex`, since the caller's Organization is checked from Dex's ID token. Empty is `dex`.",
+                                    "enum": [
+                                        "",
+                                        "dex"
+                                    ]
+                                },
                                 "certificateAuthority": {
                                     "type": "object",
                                     "additionalProperties": false,
@@ -690,6 +791,10 @@
                             "items": {
                                 "type": "string"
                             }
+                        },
+                        "requireResourceAccessTokens": {
+                            "type": "boolean",
+                            "description": "Accept only tokens whose audience names this server's resource (`OAUTH_REQUIRE_RESOURCE_ACCESS_TOKENS`), as MCP requires. Off while the platform forwards ID tokens (giantswarm/giantswarm#39102)."
                         },
                         "resource": {
                             "type": "string",
@@ -1136,7 +1241,12 @@
                 "labels": {
                     "type": "object",
                     "description": "Labels on the ServiceMonitor, beside the chart's own. The Giant Swarm observability platform routes a scrape to a Mimir tenant by `observability.giantswarm.io/tenant`; a monitor without it writes to no tenant.",
-                    "additionalProperties": true
+                    "additionalProperties": true,
+                    "properties": {
+                        "observability.giantswarm.io/tenant": {
+                            "type": "string"
+                        }
+                    }
                 }
             }
         },

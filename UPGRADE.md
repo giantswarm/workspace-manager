@@ -25,6 +25,26 @@ new names before the release that removes the old ones.
 | `oauth.sso.allowPrivateIPJWKSHosts` | the `allowPrivateIPJWKSHosts` of an `oauth.resourceServer.trustedIssuers` entry |
 | `oauth.allowPublicClientRegistration` | nothing: MCP clients register with client ID metadata documents |
 | `oauth.dex.allowPrivateURLs`, `oauth.sso.allowPrivateIPs` | nothing: they have no effect |
+| `networkPolicy.ingressNamespaces` | `networkPolicy.gatewayPeers` |
+| `networkPolicy.metricsNamespaces` | `networkPolicy.metricsPeers` |
+
+- **NetworkPolicy peers.** With `networkPolicy.enabled`, the MCP port admits
+  `networkPolicy.gatewayPeers` (default: muster and agentgateway in the
+  release namespace) and, with `grant.signingKey`, the kagent controller in
+  `kagent.namespace`, instead of every pod in the release namespace. The
+  metrics port admits `networkPolicy.metricsPeers` (default: kube-system's
+  `alloy-metrics`) instead of all of kube-system. A gateway that routes the
+  public key set or another caller goes in `gatewayPeers`; the deprecated
+  namespace lists still add whole namespaces. The policy stays off by default.
+- **ServiceMonitor tenant.** `serviceMonitor.labels` defaults to
+  `observability.giantswarm.io/tenant: giantswarm`, so the scrape lands in a
+  Mimir tenant. Set `labels` to route it elsewhere.
+- **Authorization server settings.** `oauth.authorizationServer` takes
+  model-manager's `dynamicClientRegistration` (`enabled`,
+  `initialAccessToken.secretKeyRef`), `clientIDMetadataDocuments.enabled`,
+  `storage.type` and `upstream.type`, and `oauth.resourceServer` takes
+  `requireResourceAccessTokens`. The defaults keep today's behaviour and
+  render nothing.
 
 - **Trusted issuers and a private Dex.** With only `oauth.trustedAudiences`,
   the Dex issuer host may resolve to a private address for its JWKS. A

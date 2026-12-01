@@ -247,3 +247,76 @@ tests:
     asserts:
       - hasDocuments:
           count: 0
+
+  - template: templates/deployment.yaml
+    it: renders the authorization server settings that differ from the server's defaults
+    set:
+      oauth:
+        enabled: true
+        authorizationServer:
+          issuer: https://workspace-manager.example.test
+          upstream:
+            type: dex
+            issuer: https://dex.example.test
+            client: {id: workspace-manager, secretKeyRef: {name: workspace-manager-dex, key: client-secret}}
+          dynamicClientRegistration:
+            enabled: false
+            initialAccessToken:
+              secretKeyRef: {name: registration, key: iat}
+          clientIDMetadataDocuments:
+            enabled: false
+        resourceServer:
+          requireResourceAccessTokens: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTH_ENABLE_DYNAMIC_CLIENT_REGISTRATION, value: "false"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTH_ENABLE_CLIENT_ID_METADATA_DOCUMENTS, value: "false"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTH_INITIAL_ACCESS_TOKEN_FILE, value: /etc/workspace-manager/oauth-registration/token}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTH_REQUIRE_RESOURCE_ACCESS_TOKENS, value: "true"}
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: oauth-registration
+            secret:
+              secretName: registration
+              items:
+                - {key: iat, path: token}
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content: {name: OAUTH_STORAGE_BACKEND}
+
+  - template: templates/deployment.yaml
+    it: renders none of them with the defaults
+    set:
+      oauth:
+        enabled: true
+        authorizationServer:
+          issuer: https://workspace-manager.example.test
+          upstream:
+            issuer: https://dex.example.test
+            client: {id: workspace-manager, secretKeyRef: {name: workspace-manager-dex, key: client-secret}}
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content: {name: OAUTH_ENABLE_DYNAMIC_CLIENT_REGISTRATION}
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content: {name: OAUTH_ENABLE_CLIENT_ID_METADATA_DOCUMENTS}
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content: {name: OAUTH_INITIAL_ACCESS_TOKEN_FILE}
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content: {name: OAUTH_REQUIRE_RESOURCE_ACCESS_TOKENS}
