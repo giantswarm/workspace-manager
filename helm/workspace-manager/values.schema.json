@@ -133,6 +133,61 @@
             "type": "object",
             "additionalProperties": true
         },
+        "httpRoute": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "annotations": {
+                    "type": "object",
+                    "description": "Annotations on the HTTPRoute.",
+                    "additionalProperties": true
+                },
+                "enabled": {
+                    "type": "boolean",
+                    "description": "Expose the service through a Gateway API HTTPRoute."
+                },
+                "hostnames": {
+                    "type": "array",
+                    "description": "Hostnames matched by the route.",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "labels": {
+                    "type": "object",
+                    "description": "Labels on the HTTPRoute.",
+                    "additionalProperties": true
+                },
+                "parentRefs": {
+                    "type": "array",
+                    "description": "parentRefs of the HTTPRoute (required when enabled).",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                            "group": {
+                                "type": "string"
+                            },
+                            "kind": {
+                                "type": "string"
+                            },
+                            "name": {
+                                "type": "string"
+                            },
+                            "namespace": {
+                                "type": "string"
+                            },
+                            "port": {
+                                "type": "integer"
+                            },
+                            "sectionName": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "image": {
             "type": "object",
             "additionalProperties": false,
@@ -207,6 +262,20 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
+                "allowedHosts": {
+                    "type": "array",
+                    "description": "Host header values the MCP endpoint accepts besides loopback (`MCP_ALLOWED_HOSTS`): the public host name, when a proxy in the same pod forwards to a loopback listener and keeps the original `Host`. With any listed, every request's `Host` must be one of them.",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "allowedOrigins": {
+                    "type": "array",
+                    "description": "Browser origins (`scheme://host[:port]`) the MCP endpoint serves besides its own (`MCP_ALLOWED_ORIGINS`), for a web application on another origin that calls it directly. Cross-origin browser requests are refused otherwise.",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "path": {
                     "type": "string",
                     "description": "MCP endpoint path."
@@ -496,11 +565,77 @@
             "properties": {
                 "allowPublicClientRegistration": {
                     "type": "boolean",
-                    "description": "Accept unauthenticated dynamic client registration (labs only)."
+                    "description": "Deprecated, removed in a later release: accept dynamic client registration without an initial access token (labs only). MCP clients register with client ID metadata documents."
+                },
+                "authorizationServer": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "enabled": {
+                            "type": "boolean",
+                            "description": "Run the authorization server. Off makes workspace-manager a resource server only (`OAUTH_ENABLE_AUTHORIZATION_SERVER=false`): every token comes from `resourceServer.trustedIssuers`, and no Dex client or secret is needed."
+                        },
+                        "issuer": {
+                            "type": "string",
+                            "description": "Public base URL of this server, the issuer of its tokens, metadata and workspace grants (`OAUTH_ISSUER`; https, or http on loopback). Empty uses the deprecated `oauth.baseURL`, else `https://<fullname>.<global.domain>`."
+                        },
+                        "upstream": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "certificateAuthority": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "secretKeyRef": {
+                                            "type": "object",
+                                            "description": "Secret key with the CA of a Dex that serves a private certificate (`OAUTH_DEX_CA_FILE`). Empty name uses the deprecated `oauth.dex.caSecret`, else `global.identity.ca`.",
+                                            "additionalProperties": false,
+                                            "properties": {
+                                                "key": {
+                                                    "type": "string"
+                                                },
+                                                "name": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                                "client": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "id": {
+                                            "type": "string",
+                                            "description": "OAuth client ID at Dex (`OAUTH_DEX_CLIENT_ID`). Empty uses the deprecated `oauth.dex.clientID`, else `global.identity.clientId`."
+                                        },
+                                        "secretKeyRef": {
+                                            "type": "object",
+                                            "description": "Secret key with the client secret (`OAUTH_DEX_CLIENT_SECRET`). Empty name uses the deprecated `oauth.existingSecret` (key `dex-client-secret`), else `global.identity.existingSecret`, else a Secret from the deprecated `oauth.dex.clientSecret`.",
+                                            "additionalProperties": false,
+                                            "properties": {
+                                                "key": {
+                                                    "type": "string"
+                                                },
+                                                "name": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                                "issuer": {
+                                    "type": "string",
+                                    "description": "Dex issuer URL (`OAUTH_DEX_ISSUER_URL`). Empty uses the deprecated `oauth.dex.issuerURL`, else `global.identity.issuerUrl`."
+                                }
+                            }
+                        }
+                    }
                 },
                 "baseURL": {
                     "type": "string",
-                    "description": "Public base URL of this server: the issuer of its own OAuth metadata (https, or http on loopback). Empty derives `https://<fullname>.<global.domain>` when `global.domain` is set."
+                    "description": "Deprecated: use `authorizationServer.issuer`."
                 },
                 "dex": {
                     "type": "object",
@@ -508,11 +643,11 @@
                     "properties": {
                         "allowPrivateURLs": {
                             "type": "boolean",
-                            "description": "Deprecated, no effect: the Dex client reaches private addresses and follows HTTP_PROXY, HTTPS_PROXY and NO_PROXY without it."
+                            "description": "Deprecated, no effect: the Dex client reaches private addresses and follows HTTP_PROXY, HTTPS_PROXY and NO_PROXY without it. Remove it from your values."
                         },
                         "caSecret": {
                             "type": "object",
-                            "description": "Secret with the CA of a Dex that serves a private certificate; mounted and passed as the `dex-ca-file` flag. Empty name falls back to `global.identity.ca.secretName` / `global.identity.ca.key`.",
+                            "description": "Deprecated: use `authorizationServer.upstream.certificateAuthority`.",
                             "additionalProperties": false,
                             "properties": {
                                 "key": {
@@ -525,25 +660,137 @@
                         },
                         "clientID": {
                             "type": "string",
-                            "description": "Dex OAuth client ID. Empty falls back to `global.identity.clientId`."
+                            "description": "Deprecated: use `authorizationServer.upstream.client.id`."
                         },
                         "clientSecret": {
                             "type": "string",
-                            "description": "Dex OAuth client secret (prefer `oauth.existingSecret`)."
+                            "description": "Deprecated: use `authorizationServer.upstream.client.secretKeyRef`."
                         },
                         "issuerURL": {
                             "type": "string",
-                            "description": "Dex issuer URL. Empty falls back to `global.identity.issuerUrl`."
+                            "description": "Deprecated: use `authorizationServer.upstream.issuer`."
                         }
                     }
                 },
                 "enabled": {
                     "type": "boolean",
-                    "description": "Make workspace-manager an OAuth 2.1 resource server (mcp-oauth): the MCP endpoint requires a bearer token Dex issued, and every call carries the caller's identity and Dex token, from which the caller's Organization is checked. muster forwards the session's Dex id_token (its MCPServer registration with `auth.forwardToken`, beside the person's App tokens of `muster.mcpServer.auth.providerApps`, or in `X-Muster-Id-Token` beside the person's App token when pinned to a provider's App, `muster.mcpServer.auth.provider`); it is validated against Dex's JWKS when its audience is in `trustedAudiences`. Off: no caller, so nothing that needs an Organization works; only for a server nothing but a trusted proxy can reach."
+                    "description": "Make workspace-manager an OAuth 2.1 resource server (mcp-oauth): the MCP endpoint requires a bearer token Dex issued, and every call carries the caller's identity and Dex token, from which the caller's Organization is checked. muster forwards the session's Dex id_token (its MCPServer registration with `auth.forwardToken`, beside the person's App tokens of `muster.mcpServer.auth.providerApps`, or in `X-Muster-Id-Token` beside the person's App token when pinned to a provider's App, `muster.mcpServer.auth.provider`); it is validated against Dex's JWKS when its issuer and audience are trusted (`resourceServer.trustedIssuers`, or the deprecated `trustedAudiences`). Off: no caller, so nothing that needs an Organization works; only for a server nothing but a trusted proxy can reach."
                 },
                 "existingSecret": {
                     "type": "string",
-                    "description": "Existing Secret with the Dex client secret under `dex-client-secret`. Empty falls back to `global.identity.existingSecret`; without that, the chart renders a Secret from `oauth.dex.clientSecret`."
+                    "description": "Deprecated: use `authorizationServer.upstream.client.secretKeyRef`. Existing Secret with the Dex client secret under `dex-client-secret`."
+                },
+                "resourceServer": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "authorizationServers": {
+                            "type": "array",
+                            "description": "Issuer identifiers the resource metadata advertises (`OAUTH_AUTHORIZATION_SERVERS`, RFC 9728 `authorization_servers`): this server's issuer or a trusted issuer. Empty advertises this server's issuer; required with `authorizationServer.enabled` false, since MCP clients find the authorization server here.",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "resource": {
+                            "type": "string",
+                            "description": "The main protected resource, by its full URL (`OAUTH_RESOURCE`). Empty uses the issuer."
+                        },
+                        "trustedIssuers": {
+                            "type": "array",
+                            "description": "The issuers whose JWTs are accepted (`OAUTH_TRUSTED_ISSUERS`). A trust anchor: set it only from the release's own values or a GitOps-managed ConfigMap that only installation administrators write. Each entry: `issuer`, `jwksURI` and `audiences` (required), `subjectClaim` (`sub` or `email`), `acceptedTypHeaders`, `allowedClaims`, `allowPrivateIPJWKSHosts`, `openIDProvider` (true for the provider people sign in with, whose bearers are their ID tokens), and `certificateAuthority` with a `secretKeyRef` or `configMapKeyRef` (`name`, `key`). A Dex on a private address lists its JWKS host in `allowPrivateIPJWKSHosts`. Empty accepts Dex's ID tokens for the deprecated `oauth.trustedAudiences` (`OAUTH_TRUSTED_AUDIENCES`).",
+                            "items": {
+                                "type": "object",
+                                "required": [
+                                    "issuer",
+                                    "jwksURI",
+                                    "audiences"
+                                ],
+                                "additionalProperties": false,
+                                "properties": {
+                                    "acceptedTypHeaders": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "allowPrivateIPJWKSHosts": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "allowedClaims": {
+                                        "type": "object",
+                                        "additionalProperties": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "audiences": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string"
+                                        },
+                                        "minItems": 1
+                                    },
+                                    "certificateAuthority": {
+                                        "type": "object",
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "configMapKeyRef": {
+                                                "type": "object",
+                                                "required": [
+                                                    "name",
+                                                    "key"
+                                                ],
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                    "key": {
+                                                        "type": "string"
+                                                    },
+                                                    "name": {
+                                                        "type": "string"
+                                                    }
+                                                }
+                                            },
+                                            "secretKeyRef": {
+                                                "type": "object",
+                                                "required": [
+                                                    "name",
+                                                    "key"
+                                                ],
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                    "key": {
+                                                        "type": "string"
+                                                    },
+                                                    "name": {
+                                                        "type": "string"
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    },
+                                    "issuer": {
+                                        "type": "string"
+                                    },
+                                    "jwksURI": {
+                                        "type": "string"
+                                    },
+                                    "openIDProvider": {
+                                        "type": "boolean"
+                                    },
+                                    "subjectClaim": {
+                                        "type": "string",
+                                        "enum": [
+                                            "",
+                                            "sub",
+                                            "email"
+                                        ]
+                                    }
+                                }
+                            }
+                        }
+                    }
                 },
                 "sso": {
                     "type": "object",
@@ -551,20 +798,23 @@
                     "properties": {
                         "allowPrivateIPJWKSHosts": {
                             "type": "array",
-                            "description": "Hosts, other than the issuer's own, whose JWKS may resolve to an RFC 1918 or RFC 4193 address: a jwks_uri the IdP's discovery document puts on another host. Exact hostnames, no port. Loopback and link-local stay refused.",
+                            "description": "Deprecated: list Dex in `resourceServer.trustedIssuers` with these `allowPrivateIPJWKSHosts`. Hosts, other than the issuer's own, whose JWKS may resolve to an RFC 1918 or RFC 4193 address.",
                             "items": {
                                 "type": "string"
                             }
                         },
                         "allowPrivateIPs": {
                             "type": "boolean",
-                            "description": "Deprecated, no effect: the issuer host's JWKS endpoint may resolve to a private address without it; list any other JWKS host in allowPrivateIPJWKSHosts."
+                            "description": "Deprecated, no effect: the issuer host's JWKS endpoint may resolve to a private address without it. Remove it from your values."
                         }
                     }
                 },
                 "trustedAudiences": {
                     "type": "array",
-                    "description": "OAuth client IDs whose Dex id_tokens are accepted as bearer tokens (SSO token forwarding). Empty falls back to `[global.identity.clientId]`, the platform client MCP clients and the muster CLI log in with. The server trusts the union of this list and `muster.mcpServer.auth.requiredAudiences` (in that order, without duplicates): every token muster forwards carries the required audiences by construction and they are what the kube-apiserver trusts, so a portal session — whose id_token carries them but not the platform client — is accepted without listing its client here."
+                    "description": "Deprecated: list Dex in `resourceServer.trustedIssuers` with these `audiences`. The OAuth client IDs whose Dex ID tokens are accepted as bearer tokens. Empty falls back to `authorizationServer.upstream.client.id`, else `[global.identity.clientId]`. Without `resourceServer.trustedIssuers` the server trusts the union of this list and `muster.mcpServer.auth.requiredAudiences` (in that order, without duplicates): every token muster forwards carries the required audiences by construction, so a portal session's token is accepted too.",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },

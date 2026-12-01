@@ -1,0 +1,26 @@
+# CI case for the deprecated keys the chart still accepts (oauth.baseURL,
+# oauth.dex.*, oauth.existingSecret, oauth.trustedAudiences, oauth.sso.*,
+# oauth.allowPublicClientRegistration). Linted by chart-testing like every
+# ci/*-values.yaml.
+oauth:
+  enabled: true
+  baseURL: https://workspace-manager.example.test
+  dex:
+    issuerURL: https://dex.example.test
+    clientID: workspace-manager
+    caSecret:
+      name: dex-ca
+      key: ca.pem
+  existingSecret: workspace-manager-oauth
+  trustedAudiences:
+    - workspace-manager
+  sso:
+    allowPrivateIPJWKSHosts:
+      - keys.example.test
+  allowPublicClientRegistration: true
+muster:
+  mcpServer:
+    enabled: true
+    auth:
+      requiredAudiences:
+        - dex-k8s-authenticator

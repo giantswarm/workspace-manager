@@ -138,36 +138,63 @@ spec:
                 fieldRef:
                   fieldPath: metadata.name
             {{- if .Values.oauth.enabled }}
+            {{- $oauth := include "workspace-manager.oauth" . | fromJson }}
             {{- /* mcp-oauth's settings (oauthconfig.SettingsFromEnv). */}}
             - name: OAUTH_ISSUER
-              value: {{ include "workspace-manager.oauthBaseURL" . | quote }}
+              value: {{ $oauth.issuer | quote }}
+            {{- if $oauth.authorizationServer }}
             - name: OAUTH_PROVIDER
               value: dex
             - name: OAUTH_DEX_ISSUER_URL
-              value: {{ include "workspace-manager.oauthDexIssuerURL" . | quote }}
+              value: {{ $oauth.upstreamIssuer | quote }}
             - name: OAUTH_DEX_CLIENT_ID
-              value: {{ include "workspace-manager.oauthDexClientID" . | quote }}
+              value: {{ $oauth.clientID | quote }}
             - name: OAUTH_DEX_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "workspace-manager.oauthSecretName" . }}
-                  key: dex-client-secret
-            {{- if include "workspace-manager.oauthDexCASecretName" . }}
+                  name: {{ $oauth.clientSecret.name }}
+                  key: {{ $oauth.clientSecret.key }}
+            {{- with $oauth.upstreamCA }}
             - name: OAUTH_DEX_CA_FILE
-              value: /etc/workspace-manager/idp-ca/{{ include "workspace-manager.oauthDexCASecretKey" . }}
+              value: /etc/workspace-manager/idp-ca/{{ .key }}
             {{- end }}
-            {{- with include "workspace-manager.oauthTrustedAudiences" . }}
+            {{- end }}
+            {{- with $oauth.trustedAudiences }}
             - name: OAUTH_TRUSTED_AUDIENCES
               value: {{ . | quote }}
             {{- end }}
-            {{- with .Values.oauth.sso.allowPrivateIPJWKSHosts }}
+            {{- with $oauth.jwksHosts }}
             - name: OAUTH_ALLOW_PRIVATE_IP_JWKS_HOSTS
               value: {{ join "," . | quote }}
             {{- end }}
-            {{- if .Values.oauth.allowPublicClientRegistration }}
+            {{- if and $oauth.authorizationServer .Values.oauth.allowPublicClientRegistration }}
             - name: OAUTH_ALLOW_PUBLIC_CLIENT_REGISTRATION
               value: "true"
             {{- end }}
+            {{- if not $oauth.authorizationServer }}
+            - name: OAUTH_ENABLE_AUTHORIZATION_SERVER
+              value: "false"
+            {{- end }}
+            {{- with $oauth.resource }}
+            - name: OAUTH_RESOURCE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with $oauth.authorizationServers }}
+            - name: OAUTH_AUTHORIZATION_SERVERS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- with $oauth.trustedIssuers }}
+            - name: OAUTH_TRUSTED_ISSUERS
+              value: {{ toJson . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.mcp.allowedHosts }}
+            - name: MCP_ALLOWED_HOSTS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- with .Values.mcp.allowedOrigins }}
+            - name: MCP_ALLOWED_ORIGINS
+              value: {{ join "," . | quote }}
             {{- end }}
             {{- with .Values.observability.otel }}
             {{- if .endpoint }}
@@ -251,8 +278,8 @@ spec:
             failureThreshold: 3
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
-          {{- $idpCA := "" }}
-          {{- if .Values.oauth.enabled }}{{ $idpCA = include "workspace-manager.oauthDexCASecretName" . }}{{ end }}
+          {{- $oauth := dict }}
+          {{- if .Values.oauth.enabled }}{{ $oauth = include "workspace-manager.oauth" . | fromJson }}{{ end }}
           volumeMounts:
             - name: tmp
               mountPath: /tmp
@@ -264,9 +291,14 @@ spec:
               mountPath: /etc/workspace-manager/providers
               readOnly: true
             {{- end }}
-            {{- if $idpCA }}
+            {{- if $oauth.upstreamCA }}
             - name: idp-ca
               mountPath: /etc/workspace-manager/idp-ca
+              readOnly: true
+            {{- end }}
+            {{- range $oauth.trustedIssuerCAs }}
+            - name: {{ .volume }}
+              mountPath: {{ .dir }}
               readOnly: true
             {{- end }}
             {{- if .Values.kagent.address }}
@@ -285,13 +317,26 @@ spec:
           configMap:
             name: {{ include "workspace-manager.fullname" . }}-providers
         {{- end }}
-        {{- if $idpCA }}
+        {{- with $oauth.upstreamCA }}
         - name: idp-ca
           secret:
-            secretName: {{ $idpCA }}
+            secretName: {{ .secret }}
             items:
-              - key: {{ include "workspace-manager.oauthDexCASecretKey" . }}
-                path: {{ include "workspace-manager.oauthDexCASecretKey" . }}
+              - key: {{ .key }}
+                path: {{ .key }}
+        {{- end }}
+        {{- range $oauth.trustedIssuerCAs }}
+        - name: {{ .volume }}
+          {{- if .secret }}
+          secret:
+            secretName: {{ .secret }}
+          {{- else }}
+          configMap:
+            name: {{ .configMap }}
+          {{- end }}
+            items:
+              - key: {{ .key }}
+                path: {{ .key }}
         {{- end }}
         {{- if .Values.kagent.address }}
         {{- /* The manager's identity towards kagent, for kagent's audience only. */}}

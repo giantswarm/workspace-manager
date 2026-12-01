@@ -307,7 +307,7 @@ tests:
         baseURL: https://wm.example.com
     asserts:
       - failedTemplate:
-          errorPattern: oauth.dex.issuerURL \(or global.identity.issuerUrl\) is required
+          errorPattern: oauth.authorizationServer.upstream.issuer \(or global.identity.issuerUrl\) is required
 
   - it: exports Prometheus metrics on their own port, or nothing
     asserts:

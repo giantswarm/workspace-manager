@@ -538,5 +538,8 @@ volume mounted at `--volume`:
 - `internal/provider/<kind>`: one provider kind each (`github`; `fake` for tests only); `internal/provider/kinds` is the one list of kinds the binary serves and the only package that imports one. `internal/provider/providertest` is the contract suite every kind passes. The `github` kind lists a GitHub App installation's repositories (name, language, topics, archived, fork, last push, size in KiB) with the installation token it mints per owner and renews before expiry, and waits out a rate limit as GitHub asks (`Retry-After`, the primary limit's reset, else a minute).
 - `internal/mirror`: the sync: the volume's layout, the mirrors, the session directories' cleanup and inventory, the manifest, the credential helper and the borrowed-objects rule.
 - `helm/workspace-manager`: the chart; see its [README](helm/workspace-manager/README.md).
+- `hack/envtest-apiserver`: envtest's API server with the Workspace CRD, for running `serve` outside a cluster (the MCP conformance workflow).
+
+Upgrading: see [UPGRADE.md](UPGRADE.md) for what each release asks of an operator.
 
 See [docs/development.md](docs/development.md) for building and testing.
