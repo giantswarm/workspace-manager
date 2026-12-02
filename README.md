@@ -499,19 +499,42 @@ volume mounted at `--volume`:
   `gc.auto=0`, `gc.pruneExpire=never`, `maintenance.auto=false` and
   `fetch.unpackLimit=1`, and every fetch passes `fetch.unpackLimit=1` too,
   so fetched objects always arrive as one new pack, never as loose object
-  files. While any session directory's alternates name the mirror (matched
-  by the tail `mirrors/<owner>/<name>.git/objects`, so a session's own mount
-  path of the volume does not matter), the sync deletes no object file of
-  it: no repack, no prune. A Session on another node may be reading any of
-  them, and on the network volume a file deleted under an open reader fails
-  that read with `Stale file handle`. Each fetch then adds one pack; the
-  first fetch of the mirror with no borrower deletes its commit-graph (which
-  the sync never writes and an older one may have left), repacks it into
-  one pack and prunes the unreachable objects. Every git call of the sync
-  runs with `maintenance.auto=false`, so only this step repacks a mirror.
-  The sync is a mirror's only writer, so a fetch also deletes the lock
-  files a killed git left in it (`*.lock` under `refs/`, `packed-refs.lock`,
-  `config.lock` and the like), which would fail every later fetch.
+  files. The sync never deletes an object file in the sync that made it
+  redundant: a Session on another node may be reading it, and on the
+  network volume a file deleted under an open reader fails that read with
+  `Stale file handle`. Every sync that is not stopped maintains each
+  selected mirror, fetched or not:
+  - **Consolidation** writes one new pack holding every object
+    (`git pack-objects`, as `repack -a` runs it, without the repack's
+    deletions) and records the packs it supersedes in the mirror's
+    `workspace-manager-superseded-packs.json`. While any session
+    directory's alternates name the mirror (matched by the tail
+    `mirrors/<owner>/<name>.git/objects`, so a session's own mount path of
+    the volume does not matter), a mirror is consolidated once it holds
+    more than 20 packs, keeping its unreachable objects; with no borrower,
+    whenever it holds more than one pack or a loose object, leaving the
+    unreachable ones out. A commit-graph an older git left goes before the
+    latter.
+  - **Deletion** comes in a later sync, once the record is at least an hour
+    old: the recorded packs (each `.idx` first, so git no longer finds the
+    pack before its data goes), then the loose objects a pack holds and,
+    after a consolidation without borrowers, the unreachable ones. The
+    pack that replaced them is never deleted, nor any pack the record does
+    not name. After a consolidation that left out unreachable objects,
+    nothing is deleted if the mirror's refs moved since: a fetch can make
+    such an object reachable again without transferring it. No new
+    consolidation starts while a record waits, and a record waits for the
+    next sync Job however late that runs.
+
+  Until the superseded packs go, a consolidated mirror takes up to twice
+  its size on the volume, which its measured size in the manifest shows.
+  Every git call of the sync runs with `maintenance.auto=false`, so only
+  this maintenance touches a mirror's objects. The sync is a mirror's only
+  writer, so a fetch and the maintenance also delete the lock files a
+  killed git left in it (`*.lock` under `refs/`, `packed-refs.lock`,
+  `config.lock` and the like), which would fail every later fetch, a
+  pack's stale `.keep`, which would keep that pack out of every
+  consolidation, and the temporary files of a pack being written.
 - **Result:** the manifest is written to the volume in one rename and, with
   `--result-configmap`, into that ConfigMap of `--namespace` under
   `manifest.json`, the Job's result; the chart renders the Job's

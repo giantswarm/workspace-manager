@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -221,7 +222,7 @@ func TestSyncKeepsObjectsBorrowedBySessions(t *testing.T) {
 	require.Equal(t, []string{"acme/alpha"}, res.Fetched)
 	require.Equal(t, c3, h.manifest().Entry("acme", "alpha").Head)
 	require.Equal(t, c3, runGit(t, h.mirror("acme", "alpha"), "rev-parse", "HEAD"))
-	require.Contains(t, h.logs.String(), "borrowed, not repacking")
+	require.Contains(t, h.logs.String(), "borrowed, not consolidated")
 
 	// The gc kept c2 for the borrowing clone: its fsck reads every object.
 	runGit(t, session, "fsck", "--full", "--strict")
@@ -232,25 +233,176 @@ func TestSyncKeepsObjectsBorrowedBySessions(t *testing.T) {
 	h.assertNoToken()
 }
 
+// TestSyncPrunesUnborrowedObjects: with no session directory borrowing from
+// the mirror, a fetch's sync consolidates it into a new pack without the
+// force-pushed away commit and deletes nothing; a sync once the superseded
+// packs are old enough deletes them and the commit with them.
 func TestSyncPrunesUnborrowedObjects(t *testing.T) {
 	h := newHarness(t)
+	clock := h.clock(t0)
 	h.upstream.create("acme", "alpha")
 	c1 := h.upstream.commit("acme", "alpha", "one.txt", "one")
 	c2 := h.upstream.commit("acme", "alpha", "two.txt", "two")
 	h.sync(h.repo("acme", "alpha", t0))
+	mirror := h.mirror("acme", "alpha")
 
-	// With no session directory borrowing from the mirror, the force-pushed
-	// away commit is pruned; the mirror stays consistent.
 	h.upstream.forcePush("acme", "alpha", c1, "three.txt", "three")
+	before := objectFiles(t, mirror)
 	h.sync(h.repo("acme", "alpha", t1))
-	require.Contains(t, h.logs.String(), "pruning unreachable objects")
-	require.True(t, gitFails(t, h.mirror("acme", "alpha"), "cat-file", "-e", c2+"^{commit}"), "c2 should be pruned")
-	runGit(t, h.mirror("acme", "alpha"), "fsck", "--full", "--strict")
+	require.Contains(t, h.logs.String(), "consolidating, pruning unreachable objects later")
+	after := objectFiles(t, mirror)
+	requireKept(t, before, after)
+	require.Len(t, packs(after), 3, "the clone's, the fetch's and the consolidated pack")
+	runGit(t, mirror, "cat-file", "-e", c2+"^{commit}")
+	runGit(t, mirror, "fsck", "--full", "--strict")
 
-	// The repack consolidated the fetch's pack with the clone's.
-	files := objectFiles(t, h.mirror("acme", "alpha"))
+	// Before the margin, a sync deletes nothing.
+	*clock = t0.Add(DefaultSupersededFor - time.Minute)
+	h.sync(h.repo("acme", "alpha", t1))
+	requireKept(t, after, objectFiles(t, mirror))
+	require.Len(t, objectFiles(t, mirror), len(after))
+
+	// Past it, the superseded packs go, and c2 with them.
+	*clock = t0.Add(DefaultSupersededFor)
+	h.sync(h.repo("acme", "alpha", t1))
+	require.Contains(t, h.logs.String(), "superseded packs deleted")
+	require.True(t, gitFails(t, mirror, "cat-file", "-e", c2+"^{commit}"), "c2 should be pruned")
+	runGit(t, mirror, "fsck", "--full", "--strict")
+	files := objectFiles(t, mirror)
 	require.Len(t, packs(files), 1)
 	require.Empty(t, looseObjects(files))
+	require.NoFileExists(t, filepath.Join(mirror, supersededFile))
+}
+
+// TestSyncPrunesAnUnborrowedMirrorsLooseObjectsLater: the loose objects an
+// older sync left in a mirror nothing borrows from go a margin after the
+// sync that found them, not in it, in syncs that do not fetch the mirror.
+func TestSyncPrunesAnUnborrowedMirrorsLooseObjectsLater(t *testing.T) {
+	h := newHarness(t)
+	clock := h.clock(t0)
+	h.upstream.create("acme", "alpha")
+	h.upstream.commit("acme", "alpha", "one.txt", "one")
+	h.sync(h.repo("acme", "alpha", t0))
+	mirror := h.mirror("acme", "alpha")
+	loose := filepath.Join(t.TempDir(), "loose.txt")
+	require.NoError(t, os.WriteFile(loose, []byte("loose"), 0o600))
+	runGit(t, mirror, "hash-object", "-w", loose)
+
+	before := objectFiles(t, mirror)
+	res := h.sync(h.repo("acme", "alpha", t0))
+	require.Equal(t, []string{"acme/alpha"}, res.Unchanged)
+	requireKept(t, before, objectFiles(t, mirror))
+
+	*clock = t0.Add(DefaultSupersededFor)
+	h.sync(h.repo("acme", "alpha", t0))
+	files := objectFiles(t, mirror)
+	require.Empty(t, looseObjects(files))
+	require.Len(t, packs(files), 1)
+	runGit(t, mirror, "fsck", "--full", "--strict")
+}
+
+// TestSyncConsolidatesABorrowedMirrorAboveTheThreshold: a borrowed mirror
+// with more packs than the threshold is consolidated, keeping every object
+// and every file; the packs it superseded go once the record is old enough,
+// in a sync that does not fetch the mirror, and the packs fetched since stay.
+func TestSyncConsolidatesABorrowedMirrorAboveTheThreshold(t *testing.T) {
+	h := newHarness(t)
+	h.syncer.ConsolidateAbove = 2
+	clock := h.clock(t0)
+	h.upstream.create("acme", "alpha")
+	c1 := h.upstream.commit("acme", "alpha", "one.txt", "one")
+	c2 := h.upstream.commit("acme", "alpha", "two.txt", "two")
+	h.sync(h.repo("acme", "alpha", t0))
+	mirror := h.mirror("acme", "alpha")
+	session := h.borrow("s1", "acme", "alpha")
+
+	// A force-push leaves c2 unreachable in the mirror; one more push makes
+	// three packs, above the threshold.
+	h.upstream.forcePush("acme", "alpha", c1, "three.txt", "three")
+	h.sync(h.repo("acme", "alpha", t1))
+	require.Len(t, packs(objectFiles(t, mirror)), 2)
+	h.upstream.commit("acme", "alpha", "four.txt", "four")
+	before := objectFiles(t, mirror)
+	h.sync(h.repo("acme", "alpha", t2))
+	require.Contains(t, h.logs.String(), "borrowed, consolidating, keeping unreachable objects")
+	after := objectFiles(t, mirror)
+	requireKept(t, before, after)
+	require.Len(t, packs(after), 4, "the clone's, two fetches' and the consolidated pack")
+	consolidated := added(packs(before), packs(after))
+	require.Len(t, consolidated, 2)
+	superseded := packs(after)
+
+	// A fetch before the margin adds its pack and deletes nothing.
+	*clock = t0.Add(10 * time.Minute)
+	t3 := t2.Add(time.Hour)
+	h.upstream.commit("acme", "alpha", "five.txt", "five")
+	h.sync(h.repo("acme", "alpha", t3))
+	pending := objectFiles(t, mirror)
+	requireKept(t, after, pending)
+	fetched := added(packs(after), packs(pending))
+	require.Len(t, fetched, 1)
+
+	// Past the margin, a sync that does not fetch the mirror deletes exactly
+	// the recorded packs: the consolidated one and the later fetch's stay.
+	*clock = t0.Add(DefaultSupersededFor)
+	res := h.sync(h.repo("acme", "alpha", t3))
+	require.Equal(t, []string{"acme/alpha"}, res.Unchanged)
+	final := objectFiles(t, mirror)
+	byPack := ""
+	for _, p := range consolidated {
+		if _, ok := final[p]; ok {
+			byPack = p
+		}
+	}
+	require.NotEmpty(t, byPack, "the consolidated pack stays")
+	require.ElementsMatch(t, []string{byPack, fetched[0]}, packs(final))
+	for _, p := range superseded {
+		if p != byPack {
+			require.NotContains(t, final, p)
+		}
+	}
+	require.NoFileExists(t, filepath.Join(mirror, supersededFile))
+	runGit(t, mirror, "fsck", "--full", "--strict")
+	runGit(t, mirror, "cat-file", "-e", c2+"^{commit}")
+	runGit(t, session, "fsck", "--full", "--strict")
+	require.Equal(t, c2, runGit(t, session, "rev-parse", "HEAD"))
+}
+
+// TestSyncKeepsSupersededPacksWhoseRefsMoved: a commit a consolidation left
+// out as unreachable, which upstream makes reachable again before the
+// superseded packs go, is not deleted with them.
+func TestSyncKeepsSupersededPacksWhoseRefsMoved(t *testing.T) {
+	h := newHarness(t)
+	clock := h.clock(t0)
+	h.upstream.create("acme", "alpha")
+	c1 := h.upstream.commit("acme", "alpha", "one.txt", "one")
+	c2 := h.upstream.commit("acme", "alpha", "two.txt", "two")
+	h.sync(h.repo("acme", "alpha", t0))
+	mirror := h.mirror("acme", "alpha")
+
+	h.upstream.forcePush("acme", "alpha", c1, "three.txt", "three")
+	h.sync(h.repo("acme", "alpha", t1))
+	require.FileExists(t, filepath.Join(mirror, supersededFile))
+
+	// Upstream restores c2, which the mirror still holds in a superseded
+	// pack.
+	h.upstream.git(h.upstream.workClone("acme", "alpha"), "push", "--quiet", "--force", "origin", c2+":refs/heads/main")
+	*clock = t0.Add(10 * time.Minute)
+	h.sync(h.repo("acme", "alpha", t2))
+	require.Equal(t, c2, h.manifest().Entry("acme", "alpha").Head)
+
+	*clock = t0.Add(DefaultSupersededFor)
+	h.sync(h.repo("acme", "alpha", t2))
+	require.Contains(t, h.logs.String(), "refs moved since a consolidation that pruned")
+	runGit(t, mirror, "cat-file", "-e", c2+"^{commit}")
+	runGit(t, mirror, "fsck", "--full", "--strict")
+
+	// The next consolidation's packs go a margin later; c2 stays.
+	*clock = t0.Add(2 * DefaultSupersededFor)
+	h.sync(h.repo("acme", "alpha", t2))
+	runGit(t, mirror, "cat-file", "-e", c2+"^{commit}")
+	runGit(t, mirror, "fsck", "--full", "--strict")
+	require.Len(t, packs(objectFiles(t, mirror)), 1)
 }
 
 // TestSyncKeepsEveryObjectFileWhileBorrowed: a fetch into a mirror a session
@@ -284,15 +436,39 @@ func TestSyncKeepsEveryObjectFileWhileBorrowed(t *testing.T) {
 	require.Equal(t, c2, h.manifest().Entry("acme", "alpha").Head)
 
 	after := objectFiles(t, mirror)
-	for p, info := range before {
-		require.Contains(t, after, p, "%s was deleted", p)
-		require.True(t, os.SameFile(info, after[p]), "%s was replaced", p)
-	}
+	requireKept(t, before, after)
 	require.Equal(t, looseObjects(before), looseObjects(after), "the fetch added loose objects")
 	require.Len(t, packs(after), 2, "the fetch adds one pack")
 	runGit(t, mirror, "fsck", "--full", "--strict")
 	runGit(t, session, "cat-file", "-e", c2+"^{commit}")
-	require.Contains(t, h.logs.String(), "borrowed, not repacking")
+	require.Contains(t, h.logs.String(), "borrowed, not consolidated")
+}
+
+// clock makes the sync's clock one the test sets.
+func (h *harness) clock(start time.Time) *time.Time {
+	now := start
+	h.syncer.Now = func() time.Time { return now }
+	return &now
+}
+
+// requireKept requires every file of before in after, the same file.
+func requireKept(t *testing.T, before, after map[string]os.FileInfo) {
+	t.Helper()
+	for p, info := range before {
+		require.Contains(t, after, p, "%s was deleted", p)
+		require.True(t, os.SameFile(info, after[p]), "%s was replaced", p)
+	}
+}
+
+// added lists the entries of after missing from before.
+func added(before, after []string) []string {
+	var out []string
+	for _, a := range after {
+		if !slices.Contains(before, a) {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 // objectFiles maps the files under the mirror's objects directory, by path
@@ -399,6 +575,8 @@ func TestSyncRemovesStaleLocks(t *testing.T) {
 		filepath.Join("refs", "heads", "main.lock"),
 		filepath.Join("objects", "maintenance.lock"),
 		filepath.Join("objects", "pack", "multi-pack-index.lock"),
+		filepath.Join("objects", "pack", "pack-"+strings.Repeat("0", 40)+".keep"),
+		filepath.Join("objects", "pack", "tmp_pack_abc123"),
 	}
 	for _, l := range locks {
 		require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(mirror, l)), 0o750))
