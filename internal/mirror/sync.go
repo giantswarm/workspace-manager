@@ -3,7 +3,9 @@
 // brought up to date by the sync Job with the least work, and the manifest
 // recording what the volume holds. Session directories under sessions/ clone
 // from the mirrors with git alternates, so a mirror never drops an object such
-// a clone may borrow.
+// a clone may borrow, and while any does, the sync deletes no object file of
+// the mirror: a Session on another node may be reading it, and a file deleted
+// on the network volume under an open reader fails that read.
 package mirror
 
 import (
@@ -264,7 +266,8 @@ func (s *Syncer) apply(ctx context.Context, g *git, a action, r Repository, prev
 // place and renames it there once complete: the volume never holds a partial
 // mirror under its name. The mirror's own configuration disables automatic
 // garbage collection, maintenance and expiry, so only the sync's gc step
-// touches objects, whichever git runs in the mirror.
+// touches objects, whichever git runs in the mirror, and keeps every fetched
+// pack as it arrives (fetchArgs).
 func (s *Syncer) clone(ctx context.Context, g *git, r Repository, dir string) error {
 	tmp := filepath.Join(filepath.Dir(dir), tmpPrefix+filepath.Base(dir))
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil { //nolint:gosec // the mirrors are shared with the sessions
@@ -278,7 +281,7 @@ func (s *Syncer) clone(ctx context.Context, g *git, r Repository, dir string) er
 		return err
 	}
 	args := append(cred, "clone", "--mirror", "--quiet",
-		"-c", "gc.auto=0", "-c", "gc.pruneExpire=never", "-c", "maintenance.auto=false",
+		"-c", "gc.auto=0", "-c", "gc.pruneExpire=never", "-c", "maintenance.auto=false", "-c", "fetch.unpackLimit=1",
 		"--", r.CloneURL, tmp)
 	if _, err := g.run(ctx, s.Volume, args...); err != nil {
 		_ = os.RemoveAll(tmp)
@@ -293,8 +296,15 @@ func (s *Syncer) clone(ctx context.Context, g *git, r Repository, dir string) er
 	return nil
 }
 
-// fetch brings the mirror up to date and repacks it under the borrowed-objects
-// rule.
+// fetchArgs keep every fetched pack as a pack: git would otherwise unpack a
+// small one (under 100 objects) into loose object files, which only a repack
+// that deletes them consolidates. A mirror cloned before its configuration
+// carried the setting gets it here.
+var fetchArgs = []string{"-c", "fetch.unpackLimit=1", "fetch", "--quiet", "--prune", "origin"}
+
+// fetch brings the mirror up to date and hands it to the gc step. The fetch
+// only adds object files: a new pack, written before the refs that need it
+// move.
 func (s *Syncer) fetch(ctx context.Context, g *git, r Repository, dir, relPath string) error {
 	cred, err := s.credentialArgs(r)
 	if err != nil {
@@ -311,10 +321,7 @@ func (s *Syncer) fetch(ctx context.Context, g *git, r Repository, dir, relPath s
 			return err
 		}
 	}
-	if err := removeCommitGraph(dir); err != nil {
-		return err
-	}
-	if _, err := g.run(ctx, dir, append(cred, "fetch", "--quiet", "--prune", "origin")...); err != nil {
+	if _, err := g.run(ctx, dir, append(cred, fetchArgs...)...); err != nil {
 		return err
 	}
 	if err := g.setHead(ctx, dir, r.DefaultBranch); err != nil {
@@ -361,11 +368,14 @@ func removeStaleLocks(dir string) error {
 	return nil
 }
 
-// removeCommitGraph deletes the mirror's commit-graph before the gc step
-// repacks it. A Session whose view of the mirror's packs lags behind the
-// repack on a network filesystem then misses an object its fetch can do
-// without, where a commit the graph still lists fails the fetch. The chain
-// goes first, so a reader never follows it to a deleted layer.
+// removeCommitGraph deletes the mirror's commit-graph, which no git of the
+// sync writes and an older one may have left, before the gc step repacks and
+// prunes the mirror: a commit the graph lists that a reader's view of the
+// packs lacks fails that reader, where without the graph it misses only what
+// it can do without. While the mirror is borrowed the graph stays: deleting a
+// file a reader may have open is the hazard the gc step avoids, and no commit
+// it lists goes away. The chain goes first, so a reader never follows it to a
+// deleted layer.
 func removeCommitGraph(dir string) error {
 	info := filepath.Join(dir, "objects", "info")
 	for _, p := range []string{
@@ -380,18 +390,29 @@ func removeCommitGraph(dir string) error {
 	return nil
 }
 
-// gc repacks a fetched mirror. While a session directory's clone borrows the
-// mirror's objects, every object stays, reachable or not (a deleted or
-// force-pushed branch's commits included); with no borrower the unreachable
-// ones are pruned.
+// gc consolidates a fetched mirror once nothing borrows from it. While a
+// session directory's clone borrows the mirror's objects, the gc step leaves
+// the mirror as the fetch left it: every object stays, reachable or not (a
+// deleted or force-pushed branch's commits included), and so does every
+// object file, since a repack's -d deletes the loose objects and packs it
+// replaces, which a Session on another node may be reading (on the network
+// volume that read fails with ESTALE). Each fetch meanwhile adds one pack. The
+// first sync that fetches the mirror with no borrower repacks it into one
+// pack and prunes the unreachable objects.
 func (s *Syncer) gc(ctx context.Context, g *git, dir, relPath string) error {
 	sessions, err := borrowers(s.Volume, relPath)
 	if err != nil {
 		return err
 	}
 	if len(sessions) > 0 {
-		s.log().Info("repacking, keeping unreachable objects", "mirror", relPath, "borrowers", sessions)
-		_, err := g.run(ctx, dir, "repack", "-a", "-d", "--keep-unreachable", "--quiet")
+		packs, err := countPacks(dir)
+		if err != nil {
+			return err
+		}
+		s.log().Info("borrowed, not repacking: keeping every object file", "mirror", relPath, "borrowers", sessions, "packs", packs)
+		return nil
+	}
+	if err := removeCommitGraph(dir); err != nil {
 		return err
 	}
 	s.log().Info("repacking, pruning unreachable objects", "mirror", relPath)
@@ -400,6 +421,15 @@ func (s *Syncer) gc(ctx context.Context, g *git, dir, relPath string) error {
 	}
 	_, err = g.run(ctx, dir, "prune", "--expire=now")
 	return err
+}
+
+// countPacks counts the mirror's packs.
+func countPacks(dir string) (int, error) {
+	packs, err := filepath.Glob(filepath.Join(dir, "objects", "pack", "pack-*.pack"))
+	if err != nil {
+		return 0, fmt.Errorf("count packs: %w", err)
+	}
+	return len(packs), nil
 }
 
 // dropped records a mirror whose repository left the selection. It keeps the

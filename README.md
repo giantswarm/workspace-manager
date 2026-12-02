@@ -496,16 +496,19 @@ volume mounted at `--volume`:
 - **Borrowed objects:** a session's clone borrows the mirror's objects, so
   a mirror never loses an object such a clone may need, even after a
   force-push or a deleted branch upstream. Each mirror is cloned with
-  `gc.auto=0`, `gc.pruneExpire=never` and `maintenance.auto=false`; after a
-  fetch the sync repacks
-  it with `--keep-unreachable` while any session directory's alternates name
-  the mirror (matched by the tail `mirrors/<owner>/<name>.git/objects`, so a
-  session's own mount path of the volume does not matter), and prunes the
-  unreachable objects only when none does. Every git call of the sync runs
-  with `maintenance.auto=false`, so only this step repacks a mirror, and a
-  fetch first deletes the mirror's commit-graph: a Session's fetch fails on
-  a commit the graph lists that its view of the packs lacks, which a
-  network filesystem's cached directory listing allows during a repack.
+  `gc.auto=0`, `gc.pruneExpire=never`, `maintenance.auto=false` and
+  `fetch.unpackLimit=1`, and every fetch passes `fetch.unpackLimit=1` too,
+  so fetched objects always arrive as one new pack, never as loose object
+  files. While any session directory's alternates name the mirror (matched
+  by the tail `mirrors/<owner>/<name>.git/objects`, so a session's own mount
+  path of the volume does not matter), the sync deletes no object file of
+  it: no repack, no prune. A Session on another node may be reading any of
+  them, and on the network volume a file deleted under an open reader fails
+  that read with `Stale file handle`. Each fetch then adds one pack; the
+  first fetch of the mirror with no borrower deletes its commit-graph (which
+  the sync never writes and an older one may have left), repacks it into
+  one pack and prunes the unreachable objects. Every git call of the sync
+  runs with `maintenance.auto=false`, so only this step repacks a mirror.
   The sync is a mirror's only writer, so a fetch also deletes the lock
   files a killed git left in it (`*.lock` under `refs/`, `packed-refs.lock`,
   `config.lock` and the like), which would fail every later fetch.

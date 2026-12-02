@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -220,7 +221,7 @@ func TestSyncKeepsObjectsBorrowedBySessions(t *testing.T) {
 	require.Equal(t, []string{"acme/alpha"}, res.Fetched)
 	require.Equal(t, c3, h.manifest().Entry("acme", "alpha").Head)
 	require.Equal(t, c3, runGit(t, h.mirror("acme", "alpha"), "rev-parse", "HEAD"))
-	require.Contains(t, h.logs.String(), "keeping unreachable objects")
+	require.Contains(t, h.logs.String(), "borrowed, not repacking")
 
 	// The gc kept c2 for the borrowing clone: its fsck reads every object.
 	runGit(t, session, "fsck", "--full", "--strict")
@@ -245,6 +246,99 @@ func TestSyncPrunesUnborrowedObjects(t *testing.T) {
 	require.Contains(t, h.logs.String(), "pruning unreachable objects")
 	require.True(t, gitFails(t, h.mirror("acme", "alpha"), "cat-file", "-e", c2+"^{commit}"), "c2 should be pruned")
 	runGit(t, h.mirror("acme", "alpha"), "fsck", "--full", "--strict")
+
+	// The repack consolidated the fetch's pack with the clone's.
+	files := objectFiles(t, h.mirror("acme", "alpha"))
+	require.Len(t, packs(files), 1)
+	require.Empty(t, looseObjects(files))
+}
+
+// TestSyncKeepsEveryObjectFileWhileBorrowed: a fetch into a mirror a session
+// directory borrows from deletes no object file a Session may be reading,
+// loose objects, packs and the commit-graph alike, and adds the fetched
+// objects as one new pack, not as loose objects.
+func TestSyncKeepsEveryObjectFileWhileBorrowed(t *testing.T) {
+	h := newHarness(t)
+	h.upstream.create("acme", "alpha")
+	h.upstream.commit("acme", "alpha", "one.txt", "one")
+	h.sync(h.repo("acme", "alpha", t0))
+	mirror := h.mirror("acme", "alpha")
+	require.Equal(t, "1", runGit(t, mirror, "config", "fetch.unpackLimit"))
+	session := h.borrow("s1", "acme", "alpha")
+
+	// A loose object and a commit-graph an older sync left, in a mirror
+	// cloned before its configuration kept every fetched pack.
+	loose := filepath.Join(t.TempDir(), "loose.txt")
+	require.NoError(t, os.WriteFile(loose, []byte("loose"), 0o600))
+	runGit(t, mirror, "hash-object", "-w", loose)
+	runGit(t, mirror, "commit-graph", "write", "--reachable")
+	runGit(t, mirror, "config", "--unset", "fetch.unpackLimit")
+	before := objectFiles(t, mirror)
+	require.Len(t, looseObjects(before), 1)
+	require.Len(t, packs(before), 1)
+
+	// A small push, which git would store as loose objects.
+	c2 := h.upstream.commit("acme", "alpha", "two.txt", "two")
+	res := h.sync(h.repo("acme", "alpha", t1))
+	require.Equal(t, []string{"acme/alpha"}, res.Fetched)
+	require.Equal(t, c2, h.manifest().Entry("acme", "alpha").Head)
+
+	after := objectFiles(t, mirror)
+	for p, info := range before {
+		require.Contains(t, after, p, "%s was deleted", p)
+		require.True(t, os.SameFile(info, after[p]), "%s was replaced", p)
+	}
+	require.Equal(t, looseObjects(before), looseObjects(after), "the fetch added loose objects")
+	require.Len(t, packs(after), 2, "the fetch adds one pack")
+	runGit(t, mirror, "fsck", "--full", "--strict")
+	runGit(t, session, "cat-file", "-e", c2+"^{commit}")
+	require.Contains(t, h.logs.String(), "borrowed, not repacking")
+}
+
+// objectFiles maps the files under the mirror's objects directory, by path
+// relative to it.
+func objectFiles(t *testing.T, mirror string) map[string]os.FileInfo {
+	t.Helper()
+	objects := filepath.Join(mirror, "objects")
+	out := map[string]os.FileInfo{}
+	err := filepath.WalkDir(objects, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(objects, p)
+		out[rel] = info
+		return err
+	})
+	require.NoError(t, err)
+	return out
+}
+
+// looseObjects lists the loose objects among the object files.
+func looseObjects(files map[string]os.FileInfo) []string {
+	var out []string
+	for p := range files {
+		if len(filepath.Dir(p)) == 2 {
+			out = append(out, p)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// packs lists the packs among the object files.
+func packs(files map[string]os.FileInfo) []string {
+	var out []string
+	for p := range files {
+		if filepath.Dir(p) == "pack" && strings.HasSuffix(p, ".pack") {
+			out = append(out, p)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 func TestSyncLeavesNoCommitGraph(t *testing.T) {
