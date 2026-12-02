@@ -3,7 +3,11 @@
 // brought up to date by the sync Job with the least work, and the manifest
 // recording what the volume holds. Session directories under sessions/ clone
 // from the mirrors with git alternates, so a mirror never drops an object such
-// a clone may borrow.
+// a clone may borrow. The sync deletes no object file a Session may be
+// reading: a Session on another node may have it open, and a file deleted on
+// the network volume under an open reader fails that read. Fetches add packs,
+// consolidations add one pack, and the packs it supersedes go a sync later,
+// once no reader can still have them open (maintainPacks).
 package mirror
 
 import (
@@ -58,7 +62,13 @@ type Syncer struct {
 	// ReportsDir holds the OwnerReports of the Job's owners' containers,
 	// which ran before this sync; empty reads none.
 	ReportsDir string
-	Log        *slog.Logger
+	// ConsolidateAbove is the number of packs above which a borrowed mirror
+	// is consolidated; 0 is DefaultConsolidateAbove.
+	ConsolidateAbove int
+	// SupersededFor is how long the packs a consolidation superseded stay
+	// before a sync deletes them; 0 is DefaultSupersededFor.
+	SupersededFor time.Duration
+	Log           *slog.Logger
 }
 
 // Result is what a sync did, by repository key.
@@ -178,6 +188,9 @@ func (s *Syncer) syncMirrors(ctx context.Context, g *git, sel *Selection, prev *
 	if err := eg.Wait(); err != nil {
 		return err
 	}
+	if err := s.maintainMirrors(ctx, g, entries, res.Manifest.SyncedAt); err != nil {
+		return err
+	}
 
 	for i, r := range sel.Repositories {
 		switch actions[i] {
@@ -215,6 +228,32 @@ func (s *Syncer) syncMirrors(ctx context.Context, g *git, sel *Selection, prev *
 	return nil
 }
 
+// maintainMirrors maintains the packs of every selected mirror, fetched or
+// not: a mirror nobody pushes to still has its superseded packs deleted and
+// is consolidated once nothing borrows from it. A mirror whose files changed
+// is measured again.
+func (s *Syncer) maintainMirrors(ctx context.Context, g *git, entries []Entry, now time.Time) error {
+	eg, egCtx := errgroup.WithContext(ctx)
+	eg.SetLimit(s.parallel())
+	for i := range entries {
+		eg.Go(func() error {
+			e := &entries[i]
+			dir := filepath.Join(s.Volume, filepath.FromSlash(e.Path))
+			changed, err := s.maintainPacks(egCtx, g, dir, e.Path, now)
+			if err != nil {
+				return fmt.Errorf("%s: %w", e.Key(), err)
+			}
+			if changed {
+				if e.SizeBytes, err = dirSize(dir); err != nil {
+					return fmt.Errorf("%s: %w", e.Key(), err)
+				}
+			}
+			return nil
+		})
+	}
+	return eg.Wait()
+}
+
 func (s *Syncer) apply(ctx context.Context, g *git, a action, r Repository, prevEntry *Entry) (Entry, error) {
 	e := Entry{Provider: r.Provider, Owner: r.Owner, Name: r.Name, Path: mirrorPath(r.Owner, r.Name),
 		CloneURL: r.CloneURL, DefaultBranch: r.DefaultBranch, PushedAt: r.PushedAt}
@@ -225,7 +264,7 @@ func (s *Syncer) apply(ctx context.Context, g *git, a action, r Repository, prev
 			return Entry{}, fmt.Errorf("%s: %w", r.Key(), err)
 		}
 	case actionFetch:
-		if err := s.fetch(ctx, g, r, dir, e.Path); err != nil {
+		if err := s.fetch(ctx, g, r, dir); err != nil {
 			return Entry{}, fmt.Errorf("%s: %w", r.Key(), err)
 		}
 	case actionUnchanged:
@@ -263,8 +302,9 @@ func (s *Syncer) apply(ctx context.Context, g *git, a action, r Repository, prev
 // clone mirrors the repository into a temporary directory beside its final
 // place and renames it there once complete: the volume never holds a partial
 // mirror under its name. The mirror's own configuration disables automatic
-// garbage collection, maintenance and expiry, so only the sync's gc step
-// touches objects, whichever git runs in the mirror.
+// garbage collection, maintenance and expiry, so only the sync's pack
+// maintenance touches objects, whichever git runs in the mirror, and keeps every fetched
+// pack as it arrives (fetchArgs).
 func (s *Syncer) clone(ctx context.Context, g *git, r Repository, dir string) error {
 	tmp := filepath.Join(filepath.Dir(dir), tmpPrefix+filepath.Base(dir))
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil { //nolint:gosec // the mirrors are shared with the sessions
@@ -278,7 +318,7 @@ func (s *Syncer) clone(ctx context.Context, g *git, r Repository, dir string) er
 		return err
 	}
 	args := append(cred, "clone", "--mirror", "--quiet",
-		"-c", "gc.auto=0", "-c", "gc.pruneExpire=never", "-c", "maintenance.auto=false",
+		"-c", "gc.auto=0", "-c", "gc.pruneExpire=never", "-c", "maintenance.auto=false", "-c", "fetch.unpackLimit=1",
 		"--", r.CloneURL, tmp)
 	if _, err := g.run(ctx, s.Volume, args...); err != nil {
 		_ = os.RemoveAll(tmp)
@@ -293,9 +333,15 @@ func (s *Syncer) clone(ctx context.Context, g *git, r Repository, dir string) er
 	return nil
 }
 
-// fetch brings the mirror up to date and repacks it under the borrowed-objects
-// rule.
-func (s *Syncer) fetch(ctx context.Context, g *git, r Repository, dir, relPath string) error {
+// fetchArgs keep every fetched pack as a pack: git would otherwise unpack a
+// small one (under 100 objects) into loose object files, which only deleting
+// them after a consolidation removes. A mirror cloned before its configuration
+// carried the setting gets it here.
+var fetchArgs = []string{"-c", "fetch.unpackLimit=1", "fetch", "--quiet", "--prune", "origin"}
+
+// fetch brings the mirror up to date. It only adds object files: a new pack,
+// written before the refs that need it move.
+func (s *Syncer) fetch(ctx context.Context, g *git, r Repository, dir string) error {
 	cred, err := s.credentialArgs(r)
 	if err != nil {
 		return err
@@ -311,23 +357,19 @@ func (s *Syncer) fetch(ctx context.Context, g *git, r Repository, dir, relPath s
 			return err
 		}
 	}
-	if err := removeCommitGraph(dir); err != nil {
+	if _, err := g.run(ctx, dir, append(cred, fetchArgs...)...); err != nil {
 		return err
 	}
-	if _, err := g.run(ctx, dir, append(cred, "fetch", "--quiet", "--prune", "origin")...); err != nil {
-		return err
-	}
-	if err := g.setHead(ctx, dir, r.DefaultBranch); err != nil {
-		return err
-	}
-	return s.gc(ctx, g, dir, relPath)
+	return g.setHead(ctx, dir, r.DefaultBranch)
 }
 
 // removeStaleLocks deletes the lock files a killed git left in the mirror: a
 // sync that ended mid-write, or the detached maintenance an earlier sync's
 // fetch started, which ended with its Job. The sync is the mirror's only
 // writer, so no lock is live when it starts, and a stale one fails every
-// later fetch.
+// later fetch. A pack's .keep, which a fetch writes and removes once its refs
+// moved, goes too, since a kept pack is never consolidated, and so do the
+// temporary files of a pack a killed git was writing.
 func removeStaleLocks(dir string) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -346,6 +388,19 @@ func removeStaleLocks(dir string) error {
 			return fmt.Errorf("remove stale lock: %w", err)
 		}
 	}
+	packs, err := fs.ReadDir(root.FS(), "objects/pack")
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("remove stale lock: %w", err)
+	}
+	for _, e := range packs {
+		stale := strings.HasPrefix(e.Name(), "pack-") && strings.HasSuffix(e.Name(), ".keep") ||
+			strings.HasPrefix(e.Name(), "tmp_") || strings.HasPrefix(e.Name(), ".tmp-")
+		if stale {
+			if err := root.Remove("objects/pack/" + e.Name()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return fmt.Errorf("remove stale lock: %w", err)
+			}
+		}
+	}
 	err = fs.WalkDir(root.FS(), "refs", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -359,47 +414,6 @@ func removeStaleLocks(dir string) error {
 		return fmt.Errorf("remove stale lock: %w", err)
 	}
 	return nil
-}
-
-// removeCommitGraph deletes the mirror's commit-graph before the gc step
-// repacks it. A Session whose view of the mirror's packs lags behind the
-// repack on a network filesystem then misses an object its fetch can do
-// without, where a commit the graph still lists fails the fetch. The chain
-// goes first, so a reader never follows it to a deleted layer.
-func removeCommitGraph(dir string) error {
-	info := filepath.Join(dir, "objects", "info")
-	for _, p := range []string{
-		filepath.Join(info, "commit-graphs", "commit-graph-chain"),
-		filepath.Join(info, "commit-graphs"),
-		filepath.Join(info, "commit-graph"),
-	} {
-		if err := os.RemoveAll(p); err != nil {
-			return fmt.Errorf("remove commit-graph: %w", err)
-		}
-	}
-	return nil
-}
-
-// gc repacks a fetched mirror. While a session directory's clone borrows the
-// mirror's objects, every object stays, reachable or not (a deleted or
-// force-pushed branch's commits included); with no borrower the unreachable
-// ones are pruned.
-func (s *Syncer) gc(ctx context.Context, g *git, dir, relPath string) error {
-	sessions, err := borrowers(s.Volume, relPath)
-	if err != nil {
-		return err
-	}
-	if len(sessions) > 0 {
-		s.log().Info("repacking, keeping unreachable objects", "mirror", relPath, "borrowers", sessions)
-		_, err := g.run(ctx, dir, "repack", "-a", "-d", "--keep-unreachable", "--quiet")
-		return err
-	}
-	s.log().Info("repacking, pruning unreachable objects", "mirror", relPath)
-	if _, err := g.run(ctx, dir, "repack", "-a", "-d", "--quiet"); err != nil {
-		return err
-	}
-	_, err = g.run(ctx, dir, "prune", "--expire=now")
-	return err
 }
 
 // dropped records a mirror whose repository left the selection. It keeps the
