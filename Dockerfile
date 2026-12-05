@@ -11,7 +11,7 @@
 #
 # For a local build, produce the binary first:
 #   CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o workspace-manager-linux-amd64 .
-FROM gsoci.azurecr.io/giantswarm/alpine:3.24.4
+FROM gsoci.azurecr.io/giantswarm/alpine:3.25.0
 
 ARG TARGETOS
 ARG TARGETARCH
