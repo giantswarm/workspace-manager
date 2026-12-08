@@ -139,7 +139,7 @@ spec:
                   fieldPath: metadata.name
             {{- if .Values.oauth.enabled }}
             {{- $oauth := include "workspace-manager.oauth" . | fromJson }}
-            {{- /* mcp-oauth's settings (mcp-oauth's oauthconfig). */}}
+            {{- /* mcp-oauth's settings (oauthconfig). */}}
             - name: OAUTH_ISSUER
               value: {{ $oauth.issuer | quote }}
             {{- if $oauth.authorizationServer }}

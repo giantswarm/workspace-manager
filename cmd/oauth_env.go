@@ -20,7 +20,8 @@ type deprecatedOAuthOption struct {
 // oauthEnvironment returns the OAUTH_* values to lay over the process
 // environment when mcp-oauth's oauthconfig reads its settings: each
 // deprecated option's value under its replacement, then workspace-manager's
-// defaults. A variable lookup finds wins over both. The second result lists the deprecated options in use.
+// defaults. A variable lookup finds wins over both. The second result lists
+// the deprecated options in use.
 func oauthEnvironment(o *serveOptions, lookup func(string) (string, bool)) (map[string]string, []deprecatedOAuthOption) {
 	set := map[string]string{}
 	var deprecated []deprecatedOAuthOption
