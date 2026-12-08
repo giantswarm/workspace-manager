@@ -26,7 +26,7 @@ import (
 // who the caller is.
 type OAuthConfig struct {
 	// Settings is mcp-oauth's configuration, read from the OAUTH_* variables
-	// by oauthconfig.SettingsFromEnv.
+	// by mcp-oauth's oauthconfig.
 	Settings oauthconfig.Settings
 }
 
