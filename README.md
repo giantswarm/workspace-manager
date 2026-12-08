@@ -17,7 +17,7 @@ resource server ([mcp-oauth](https://github.com/giantswarm/mcp-oauth)).
 The caller's identity and Dex token travel with every request, and a request
 without one is refused with 401. The manager checks the caller's Organization
 from that identity and writes with its own ServiceAccount. mcp-oauth's
-`OAUTH_*` variables configure the OAuth server (`oauthconfig.SettingsFromEnv`:
+`OAUTH_*` variables configure the OAuth server (mcp-oauth's `oauthconfig`:
 `OAUTH_ISSUER`, `OAUTH_DEX_ISSUER_URL`, `OAUTH_DEX_CLIENT_ID`,
 `OAUTH_DEX_CLIENT_SECRET`, `OAUTH_DEX_CA_FILE`, `OAUTH_TRUSTED_AUDIENCES` or
 `OAUTH_TRUSTED_ISSUERS`, `OAUTH_AUTHORIZATION_SERVERS`, …). The earlier flags

@@ -17,10 +17,11 @@ type deprecatedOAuthOption struct {
 	Replacement string
 }
 
-// oauthEnvironment returns the OAUTH_* variables to set before
-// oauthconfig.SettingsFromEnv reads them: each deprecated option's value under
-// its replacement, then workspace-manager's defaults. A variable lookup finds
-// wins over both. The second result lists the deprecated options in use.
+// oauthEnvironment returns the OAUTH_* values to lay over the process
+// environment when mcp-oauth's oauthconfig reads its settings: each
+// deprecated option's value under its replacement, then workspace-manager's
+// defaults. A variable lookup finds wins over both. The second result lists
+// the deprecated options in use.
 func oauthEnvironment(o *serveOptions, lookup func(string) (string, bool)) (map[string]string, []deprecatedOAuthOption) {
 	set := map[string]string{}
 	var deprecated []deprecatedOAuthOption
@@ -86,8 +87,8 @@ func oauthEnvironment(o *serveOptions, lookup func(string) (string, bool)) (map[
 }
 
 // loadOAuthSettings reads mcp-oauth's settings from the OAUTH_* variables,
-// after setting those that deprecated options and workspace-manager's
-// defaults supply.
+// with the values that deprecated options and workspace-manager's defaults
+// supply laid over the process environment. The environment is not written.
 func loadOAuthSettings(o *serveOptions, log *slog.Logger) (oauthconfig.Settings, error) {
 	set, deprecated := oauthEnvironment(o, os.LookupEnv)
 	for _, option := range deprecated {
@@ -97,12 +98,13 @@ func loadOAuthSettings(o *serveOptions, log *slog.Logger) (oauthconfig.Settings,
 		}
 		log.Warn(source+" is deprecated: set "+option.Replacement, "replacement", option.Replacement)
 	}
-	for name, v := range set {
-		if err := os.Setenv(name, v); err != nil {
-			return oauthconfig.Settings{}, err
+	lookup := func(name string) (string, bool) {
+		if value, ok := set[name]; ok {
+			return value, true
 		}
+		return os.LookupEnv(name)
 	}
-	settings, err := oauthconfig.SettingsFromEnv()
+	settings, err := oauthconfig.SettingsFromLookup("OAUTH_", lookup)
 	if err != nil {
 		return oauthconfig.Settings{}, err
 	}
