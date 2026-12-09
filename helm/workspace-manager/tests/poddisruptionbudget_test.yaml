@@ -1,0 +1,45 @@
+# The budget that keeps one replica serving through a voluntary disruption.
+#
+# Run with: make helm-test (helm unittest helm/workspace-manager)
+suite: poddisruptionbudget
+templates:
+  - templates/poddisruptionbudget.yaml
+release:
+  name: workspace-manager
+  namespace: agent-platform
+tests:
+  - it: keeps one of the two default replicas available
+    asserts:
+      - isKind:
+          of: PodDisruptionBudget
+      - equal:
+          path: spec.minAvailable
+          value: 1
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            app.kubernetes.io/name: workspace-manager
+            app.kubernetes.io/instance: workspace-manager
+
+  - it: renders no budget for a single replica
+    set:
+      replicaCount: 1
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders no budget when disabled
+    set:
+      podDisruptionBudget:
+        enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: refuses a budget that allows no eviction
+    set:
+      podDisruptionBudget:
+        minAvailable: 2
+    asserts:
+      - failedTemplate:
+          errorPattern: minAvailable must be below replicaCount

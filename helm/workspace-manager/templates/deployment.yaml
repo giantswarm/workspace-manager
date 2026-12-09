@@ -399,3 +399,17 @@ spec:
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- if .Values.spread.enabled }}
+      topologySpreadConstraints:
+        {{- range .Values.spread.topologyKeys }}
+        - maxSkew: 1
+          topologyKey: {{ . }}
+          whenUnsatisfiable: {{ $.Values.spread.whenUnsatisfiable }}
+          labelSelector:
+            matchLabels:
+              {{- include "workspace-manager.selectorLabels" $ | nindent 14 }}
+          {{- /* A rollout spreads the new ReplicaSet against itself, not against the pods it replaces. */}}
+          matchLabelKeys:
+            - pod-template-hash
+        {{- end }}
+      {{- end }}

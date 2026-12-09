@@ -162,13 +162,55 @@ tests:
           path: spec.template.spec.containers[0].securityContext.capabilities.drop
           value: [ALL]
 
-  - it: runs two replicas when asked
-    set:
-      replicaCount: 2
+  - it: runs two replicas spread across nodes by default
     asserts:
       - equal:
           path: spec.replicas
           value: 2
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints
+          value:
+            - maxSkew: 1
+              topologyKey: kubernetes.io/hostname
+              whenUnsatisfiable: ScheduleAnyway
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: workspace-manager
+                  app.kubernetes.io/instance: workspace-manager
+              matchLabelKeys:
+                - pod-template-hash
+
+  - it: runs one replica when asked
+    set:
+      replicaCount: 1
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 1
+
+  - it: spreads across every topology key
+    set:
+      spread:
+        topologyKeys: [kubernetes.io/hostname, topology.kubernetes.io/zone]
+        whenUnsatisfiable: DoNotSchedule
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.topologySpreadConstraints
+          count: 2
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints[1].topologyKey
+          value: topology.kubernetes.io/zone
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints[1].whenUnsatisfiable
+          value: DoNotSchedule
+
+  - it: renders no spread when disabled
+    set:
+      spread:
+        enabled: false
+    asserts:
+      - notExists:
+          path: spec.template.spec.topologySpreadConstraints
 
   - it: validates Dex tokens from the platform identity contract
     set:

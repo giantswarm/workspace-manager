@@ -665,7 +665,7 @@
                             "properties": {
                                 "type": {
                                     "type": "string",
-                                    "description": "Token storage (`OAUTH_STORAGE_BACKEND`). Memory loses every session on restart and needs one replica.",
+                                    "description": "Token storage (`OAUTH_STORAGE_BACKEND`). Memory loses every session on restart and is one replica's own: a client that signs in to this server directly needs `replicaCount: 1`.",
                                     "enum": [
                                         "memory"
                                     ]
@@ -1035,6 +1035,21 @@
             "description": "Annotations on the pod.",
             "additionalProperties": true
         },
+        "podDisruptionBudget": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "enabled": {
+                    "type": "boolean",
+                    "description": "Render a PodDisruptionBudget, so a voluntary disruption (a node drain, Karpenter's consolidation) evicts one pod at a time. Not rendered with one replica, whose budget would refuse every eviction and hold the drain."
+                },
+                "minAvailable": {
+                    "type": "integer",
+                    "description": "Pods that stay available during a voluntary disruption.",
+                    "minimum": 1
+                }
+            }
+        },
         "podLabels": {
             "type": "object",
             "description": "Labels on the pod.",
@@ -1107,7 +1122,8 @@
         },
         "replicaCount": {
             "type": "integer",
-            "description": "Number of replicas. The server keeps no MCP session state (a session begun on one replica continues on another), so two or more are fine. Tokens issued by its own OAuth flow (a client that signs in to it directly) live in one replica's memory; muster's forwarded Dex tokens are validated by every replica."
+            "description": "Number of replicas. Two keep the Service answering while one pod is evicted or its node drained. The server keeps no MCP session state (a session begun on one replica continues on another) and one replica at a time runs the controller. Tokens issued by its own OAuth flow (a client that signs in to it directly) live in one replica's memory; muster's forwarded Dex tokens are validated by every replica.",
+            "minimum": 1
         },
         "resources": {
             "type": "object",
@@ -1268,6 +1284,32 @@
             "type": "object",
             "description": "Retired with the manager's own sign-in, which moved to muster: accepted and ignored, so a parent chart that still forwards its sign-in keys installs. Nothing renders from it.",
             "additionalProperties": true
+        },
+        "spread": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "enabled": {
+                    "type": "boolean",
+                    "description": "Spread the replicas across `topologyKeys` with a topology spread constraint per key."
+                },
+                "topologyKeys": {
+                    "type": "array",
+                    "description": "Node labels to spread across. Add `topology.kubernetes.io/zone` on a multi-zone node pool.",
+                    "items": {
+                        "type": "string"
+                    },
+                    "minItems": 1
+                },
+                "whenUnsatisfiable": {
+                    "type": "string",
+                    "description": "`ScheduleAnyway` prefers the spread and still schedules both replicas on a single node; `DoNotSchedule` leaves a pod pending instead.",
+                    "enum": [
+                        "ScheduleAnyway",
+                        "DoNotSchedule"
+                    ]
+                }
+            }
         },
         "storage": {
             "type": "object",
