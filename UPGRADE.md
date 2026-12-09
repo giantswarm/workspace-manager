@@ -7,6 +7,18 @@ A section is headed with the version that ships it (`## 0.17.0 — <title>`).
 A pull request that adds notes heads them `## Next — <title>`; the release
 renames each `Next` to its version.
 
+## Next — two replicas with a PodDisruptionBudget
+
+- **Two replicas.** `replicaCount` defaults to 2 (was 1), spread across nodes
+  (`spread`), with a PodDisruptionBudget (`podDisruptionBudget`) that keeps
+  one serving through a node drain. A release that sets `replicaCount` keeps
+  its value; with one replica no budget is rendered.
+- **Direct sign-in needs one replica.** The authorization server
+  (`oauth.authorizationServer.enabled`) keeps registered clients, sign-in
+  state and tokens in one replica's memory. Where MCP clients sign in to
+  workspace-manager directly, not through muster, set `replicaCount: 1`.
+  Calls through muster carry forwarded Dex tokens and need nothing.
+
 ## Next — the shared MCP library and chart values on model-manager's layout
 
 The chart takes the value names of the other MCP servers. The old names keep

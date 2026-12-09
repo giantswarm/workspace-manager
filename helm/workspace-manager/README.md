@@ -15,7 +15,7 @@ Manages the Agent Platform's workspaces, the sources agent sessions work on and 
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| replicaCount | int | `2` | Number of replicas. Two keep the Service answering while one pod is evicted or its node drained. The server keeps no MCP session state (a session begun on one replica continues on another) and one replica at a time runs the controller. Tokens issued by its own OAuth flow (a client that signs in to it directly) live in one replica's memory; muster's forwarded Dex tokens are validated by every replica. |
+| replicaCount | int | `2` | Number of replicas. Two keep the Service answering while one pod is evicted or its node drained. The server keeps no MCP session state (a session begun on one replica continues on another) and one replica at a time runs the controller. Its own OAuth flow (a client that signs in to it directly) keeps the registered clients, the sign-in state and the issued tokens in one replica's memory, so such a client needs one replica; muster's forwarded Dex tokens are validated by every replica. |
 | podDisruptionBudget.enabled | bool | `true` | Render a PodDisruptionBudget, so a voluntary disruption (a node drain, Karpenter's consolidation) evicts one pod at a time. Not rendered with one replica, whose budget would refuse every eviction and hold the drain. |
 | podDisruptionBudget.minAvailable | int | `1` | Pods that stay available during a voluntary disruption. |
 | spread.enabled | bool | `true` | Spread the replicas across `topologyKeys` with a topology spread constraint per key. |
@@ -78,7 +78,7 @@ Manages the Agent Platform's workspaces, the sources agent sessions work on and 
 | oauth.authorizationServer.dynamicClientRegistration.enabled | bool | `true` | Serve RFC 7591 dynamic client registration (`OAUTH_ENABLE_DYNAMIC_CLIENT_REGISTRATION`). MCP 2026-07-28 deprecates it in favour of client ID metadata documents; it stays on for clients that still register this way. |
 | oauth.authorizationServer.dynamicClientRegistration.initialAccessToken.secretKeyRef | object | `{"key":"token","name":""}` | Secret key with the RFC 7591 initial access token a registration must present (mcp-oauth reads it from `OAUTH_INITIAL_ACCESS_TOKEN_FILE`). |
 | oauth.authorizationServer.clientIDMetadataDocuments.enabled | bool | `true` | Accept URL client IDs (client ID metadata documents) (`OAUTH_ENABLE_CLIENT_ID_METADATA_DOCUMENTS`). |
-| oauth.authorizationServer.storage.type | string | `"memory"` | Token storage (`OAUTH_STORAGE_BACKEND`). Memory loses every session on restart and is one replica's own: a client that signs in to this server directly needs `replicaCount: 1`. |
+| oauth.authorizationServer.storage.type | string | `"memory"` | Token storage (`OAUTH_STORAGE_BACKEND`). Memory loses every session on restart and is one replica's own (registered clients, sign-in state and tokens): a client that signs in to this server directly needs `replicaCount: 1`. |
 | oauth.baseURL | string | `""` | Deprecated: use `authorizationServer.issuer`. |
 | oauth.dex.issuerURL | string | `""` | Deprecated: use `authorizationServer.upstream.issuer`. |
 | oauth.dex.clientID | string | `""` | Deprecated: use `authorizationServer.upstream.client.id`. |

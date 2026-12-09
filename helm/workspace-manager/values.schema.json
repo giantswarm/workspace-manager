@@ -665,7 +665,7 @@
                             "properties": {
                                 "type": {
                                     "type": "string",
-                                    "description": "Token storage (`OAUTH_STORAGE_BACKEND`). Memory loses every session on restart and is one replica's own: a client that signs in to this server directly needs `replicaCount: 1`.",
+                                    "description": "Token storage (`OAUTH_STORAGE_BACKEND`). Memory loses every session on restart and is one replica's own (registered clients, sign-in state and tokens): a client that signs in to this server directly needs `replicaCount: 1`.",
                                     "enum": [
                                         "memory"
                                     ]
@@ -1122,8 +1122,7 @@
         },
         "replicaCount": {
             "type": "integer",
-            "description": "Number of replicas. Two keep the Service answering while one pod is evicted or its node drained. The server keeps no MCP session state (a session begun on one replica continues on another) and one replica at a time runs the controller. Tokens issued by its own OAuth flow (a client that signs in to it directly) live in one replica's memory; muster's forwarded Dex tokens are validated by every replica.",
-            "minimum": 1
+            "description": "Number of replicas. Two keep the Service answering while one pod is evicted or its node drained. The server keeps no MCP session state (a session begun on one replica continues on another) and one replica at a time runs the controller. Its own OAuth flow (a client that signs in to it directly) keeps the registered clients, the sign-in state and the issued tokens in one replica's memory, so such a client needs one replica; muster's forwarded Dex tokens are validated by every replica."
         },
         "resources": {
             "type": "object",
