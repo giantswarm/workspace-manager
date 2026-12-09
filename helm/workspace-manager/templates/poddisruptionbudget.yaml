@@ -11,6 +11,8 @@ metadata:
     {{- include "workspace-manager.labels" . | nindent 4 }}
 spec:
   minAvailable: {{ .Values.podDisruptionBudget.minAvailable }}
+  {{- /* A pod that never gets ready does not hold a node drain. */}}
+  unhealthyPodEvictionPolicy: AlwaysAllow
   selector:
     matchLabels:
       {{- include "workspace-manager.selectorLabels" . | nindent 6 }}

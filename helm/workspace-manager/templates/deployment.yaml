@@ -5,6 +5,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "workspace-manager.labels" . | nindent 4 }}
+  {{- if .Values.spread.enabled }}
+  annotations:
+    ignore-check.kube-linter.io/no-anti-affinity: "The replicas are spread with topologySpreadConstraints."
+  {{- end }}
 spec:
   replicas: {{ .Values.replicaCount }}
   revisionHistoryLimit: {{ .Values.revisionHistoryLimit }}
