@@ -1,10 +1,33 @@
 # Default values for workspace-manager.
 
-# -- Number of replicas. The server keeps no MCP session state (a session
-# begun on one replica continues on another), so two or more are fine. Tokens issued by its own OAuth flow (a client that signs
-# in to it directly) live in one replica's memory; muster's forwarded Dex
+# -- Number of replicas. Two keep the Service answering while one pod is
+# evicted or its node drained. The server keeps no MCP session state (a session
+# begun on one replica continues on another) and one replica at a time runs the
+# controller. Its own OAuth flow (a client that signs in to it directly) keeps
+# the registered clients, the sign-in state and the issued tokens in one
+# replica's memory, so such a client needs one replica; muster's forwarded Dex
 # tokens are validated by every replica.
-replicaCount: 1
+replicaCount: 2
+
+podDisruptionBudget:
+  # -- Render a PodDisruptionBudget, so a voluntary disruption (a node drain,
+  # Karpenter's consolidation) evicts one pod at a time. Not rendered with one
+  # replica, whose budget would refuse every eviction and hold the drain.
+  enabled: true
+  # -- Pods that stay available during a voluntary disruption.
+  minAvailable: 1  # @schema minimum: 1
+
+spread:
+  # -- Spread the replicas across `topologyKeys` with a topology spread
+  # constraint per key.
+  enabled: true
+  # -- Node labels to spread across. Add `topology.kubernetes.io/zone` on a
+  # multi-zone node pool.
+  topologyKeys:  # @schema minItems: 1; item: string
+    - kubernetes.io/hostname
+  # -- `ScheduleAnyway` prefers the spread and still schedules both replicas
+  # on a single node; `DoNotSchedule` leaves a pod pending instead.
+  whenUnsatisfiable: ScheduleAnyway  # @schema enum: [ScheduleAnyway, DoNotSchedule]
 
 # -- Number of old ReplicaSets retained for rollback.
 revisionHistoryLimit: 3
@@ -358,7 +381,9 @@ oauth:
       enabled: true
     storage:
       # -- Token storage (`OAUTH_STORAGE_BACKEND`). Memory loses every
-      # session on restart and needs one replica.
+      # session on restart and is one replica's own (registered clients,
+      # sign-in state and tokens): a client that signs in to this server
+      # directly needs `replicaCount: 1`.
       type: memory  # @schema enum: [memory]
   # -- Deprecated: use `authorizationServer.issuer`.
   baseURL: ""

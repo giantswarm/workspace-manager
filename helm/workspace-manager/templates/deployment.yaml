@@ -5,6 +5,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "workspace-manager.labels" . | nindent 4 }}
+  {{- if .Values.spread.enabled }}
+  annotations:
+    ignore-check.kube-linter.io/no-anti-affinity: "The replicas are spread with topologySpreadConstraints."
+  {{- end }}
 spec:
   replicas: {{ .Values.replicaCount }}
   revisionHistoryLimit: {{ .Values.revisionHistoryLimit }}
@@ -398,4 +402,18 @@ spec:
       {{- with .Values.tolerations }}
       tolerations:
         {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if .Values.spread.enabled }}
+      topologySpreadConstraints:
+        {{- range .Values.spread.topologyKeys }}
+        - maxSkew: 1
+          topologyKey: {{ . }}
+          whenUnsatisfiable: {{ $.Values.spread.whenUnsatisfiable }}
+          labelSelector:
+            matchLabels:
+              {{- include "workspace-manager.selectorLabels" $ | nindent 14 }}
+          {{- /* A rollout spreads the new ReplicaSet against itself, not against the pods it replaces. */}}
+          matchLabelKeys:
+            - pod-template-hash
+        {{- end }}
       {{- end }}
