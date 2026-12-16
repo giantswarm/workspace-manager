@@ -215,22 +215,24 @@ passes the Organization check on that identity; the manager's ServiceAccount
 then writes the object. A refusal is the tool's answer (`isError`), never a
 server error: `permission denied` for a non-member or a call without a
 caller, `invalid workspace` with the API server's or the manager's reason
-(nothing is written), `not found`, `already exists`, and a stale
-`resourceVersion`'s "changed since it was read".
+(nothing is written), `not found`, `already exists`, and a stale `etag`'s or
+`resourceVersion`'s "changed since it was read; read it again with
+get_workspace" (nothing is written).
 
 | Tool | Input | Result |
 |---|---|---|
 | `list_workspaces` | `organization` (optional, a member's) | `workspaces`: each workspace's view (below); `organizations`: every Organization the caller is a member of, sorted, with or without a workspace and whatever the filter, where the caller may create one |
 | `get_workspace` | `workspace` | `workspace` (the view); `mirrors`: the last sync's repositories (`provider`, `repository`, `defaultBranch`, `head`, `pushedAt`, measured `sizeBytes`, `droppedAt`); `storage` (`mirrorsBytes`, `sessionsBytes`, `neededSize`, `volumeSize`); `sessionDirectories` (`session`, `name`, `creator`, `lastTurn`, `unknown`, `sizeBytes`, `cleanupAfter`) |
 | `create_workspace` | `name`, `organization`, `sources`, `sizing` (`headroom`, `minimum` as quantities) | the view |
-| `update_workspace` | `name`, `sources` (replaced), `sizing` (replaced when given, kept otherwise; `sizing: {}` clears it), `resourceVersion` (optional: refused when the workspace changed since) | the view |
+| `update_workspace` | `name`, `sources` (replaced), `sizing` (replaced when given, kept otherwise; `sizing: {}` clears it), `etag` (optional: refused when the workspace's spec changed since; a status update does not count), `resourceVersion` (optional, replaced by `etag` and to be removed: refused when the workspace changed since; ignored when `etag` is given) | the view |
 | `delete_workspace` | `workspace` | `workspace`, `sessions`: the Sessions with a directory on the volume; `alreadyDeleting` when the workspace was being deleted, which runs its deletion cycle now |
 | `sync_workspace` | `workspace` | `workspace`, `requestId` (below), `requestedAt`, `requestedBy`; `activeSync` when a sync Job runs at the request, after which the requested cycle starts; `deleting` on a workspace being deleted, whose deletion cycle the request runs |
 | `list_repositories` | `organization` (a member's), `provider`, `owner`, `search` (name, ignoring case), `languages` (any of), `topics` (any of), `archived` and `fork` (`true` only those, `false` none, unset both), `page`, `pageSize` (50, at most 200) | `total` matching, `ownerTotal`, `page`, `pageSize`, `repositories` (`name`, `language`, `topics`, `archived`, `fork`, `lastPush`, `sizeKiB`), and every `languages` and `topics` value of the owner for the picker's filters |
 | `preview_workspace` | `workspace` (an existing one), or a draft's `organization`, `sources` and `sizing`; `search` (`owner/name`), `page`, `pageSize` | `total` selected now, `excluded`, `skippedArchived` and `skippedForks` (what a selector matched and those rules left out), `providerSizeKiB`, `estimatedVolumeSize`, `matching` the search, and the page's `repositories` (`provider`, `repository`, `language`, `topics`, `lastPush`, `sizeKiB`, `why`: `name`, `language <l>`, `topic <t>`) |
 
 The view of a workspace: `name`, `organization`, `sources`,
-`sizing`, `resourceVersion`, `createdAt`, `deleting`, `lastSync` (`time`,
+`sizing`, `etag` (opaque, for `update_workspace`), `resourceVersion` (replaced
+by `etag`, to be removed), `createdAt`, `deleting`, `lastSync` (`time`,
 `result`, `trigger`, `job`, `requestIds`, `message`), `activeSync` (the sync
 Job running now: `job`, `startedAt`, `trigger`, `requestIds`), `syncRequest` (sync
 requests, from `sync_workspace` or `authorize_workspace`, the controller has

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"sync"
 	"testing"
 
@@ -61,6 +62,31 @@ func TestToolsDocIsCurrent(t *testing.T) {
 // budget of giantswarm/giantswarm#38592.
 func TestToolDescriptionBudgets(t *testing.T) {
 	require.NoError(t, tooldescmcpgo.CheckServer(docsServer(), tooldesc.DefaultBudget))
+}
+
+// TestUpdateWorkspaceETagIsOptional: a client that sends no etag, as the
+// portal before its move, is still served.
+func TestUpdateWorkspaceETagIsOptional(t *testing.T) {
+	tool := docsServer().GetTool("update_workspace")
+	require.NotNil(t, tool)
+	raw, err := json.Marshal(tool.Tool)
+	require.NoError(t, err)
+	var listed struct {
+		InputSchema struct {
+			Properties map[string]json.RawMessage `json:"properties"`
+			Required   []string                   `json:"required"`
+		} `json:"inputSchema"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &listed))
+	schema := listed.InputSchema
+	require.Contains(t, schema.Properties, "etag")
+	var etag struct {
+		Type string `json:"type"`
+	}
+	require.NoError(t, json.Unmarshal(schema.Properties["etag"], &etag))
+	require.Equal(t, "string", etag.Type)
+	require.NotContains(t, schema.Required, "etag")
+	require.NotContains(t, schema.Required, "resourceVersion")
 }
 
 // TestReadOnlyToolsAreNotDestructive: a read-only tool says so in full, or

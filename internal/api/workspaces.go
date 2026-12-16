@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/giantswarm/mcp-toolkit/k8s"
 	tooldescmcpgo "github.com/giantswarm/mcp-toolkit/tooldesc/mcpgo"
 	"github.com/mark3labs/mcp-go/mcp"
 	mcpserver "github.com/mark3labs/mcp-go/server"
@@ -41,19 +42,26 @@ type UpdateInput struct {
 	Name    string            `json:"name" jsonschema:"The workspace's name"`
 	Sources []v1alpha1.Source `json:"sources" jsonschema:"The workspace's sources, replacing the current ones"`
 	Sizing  *Sizing           `json:"sizing,omitempty" jsonschema:"Replaces the sizing overrides when given ({} clears them); kept otherwise"`
-	// ResourceVersion, when given, refuses the update if the workspace
-	// changed since it was read.
-	ResourceVersion string `json:"resourceVersion,omitempty" jsonschema:"The resourceVersion get_workspace returned; the update is refused when the workspace changed since"`
+	// ETag, when given, refuses the update if the workspace's spec changed
+	// since it was read; it wins over ResourceVersion.
+	ETag string `json:"etag,omitempty" jsonschema:"The etag get_workspace or list_workspaces returned; the update is refused when the workspace's spec changed since (a status update does not count)"`
+	// ResourceVersion, when given without ETag, refuses the update if the
+	// workspace changed since it was read.
+	ResourceVersion string `json:"resourceVersion,omitempty" jsonschema:"Replaced by etag; this argument will be removed. Ignored with etag; else the update is refused when the workspace changed since it was read"`
 }
 
 // Workspace is a workspace as the tools return it.
 type Workspace struct {
-	Name            string            `json:"name"`
-	Organization    string            `json:"organization"`
-	Sources         []v1alpha1.Source `json:"sources"`
-	Sizing          *Sizing           `json:"sizing,omitempty"`
-	ResourceVersion string            `json:"resourceVersion"`
-	CreatedAt       time.Time         `json:"createdAt"`
+	Name         string            `json:"name"`
+	Organization string            `json:"organization"`
+	Sources      []v1alpha1.Source `json:"sources"`
+	Sizing       *Sizing           `json:"sizing,omitempty"`
+	// ETag is the opaque value update_workspace takes back to refuse a
+	// stale write; it changes with the spec, not the status.
+	ETag string `json:"etag"`
+	// ResourceVersion is replaced by ETag and will be removed.
+	ResourceVersion string    `json:"resourceVersion"`
+	CreatedAt       time.Time `json:"createdAt"`
 	// Deleting is true once the workspace is being deleted: no new Session
 	// starts on it.
 	Deleting bool `json:"deleting,omitempty"`
@@ -355,7 +363,15 @@ func addWorkspaceTools(s *mcpserver.MCPServer, t *workspaceTools) {
 				return toolError("update workspace", err), nil
 			}
 		}
-		if in.ResourceVersion != "" {
+		// The etag wins over a resourceVersion. It is checked against this
+		// read, and next carries this read's resourceVersion, so a write
+		// between the two still conflicts.
+		switch {
+		case in.ETag != "":
+			if err := k8s.CheckETag(v1alpha1.WorkspaceResource.GroupResource(), in.Name, current, in.ETag); err != nil {
+				return toolError("update workspace", err), nil
+			}
+		case in.ResourceVersion != "":
 			next.ResourceVersion = in.ResourceVersion
 		}
 		updated, err := t.store.Update(ctx, next)
@@ -451,6 +467,7 @@ func (t *workspaceTools) view(ctx context.Context, ws *v1alpha1.Workspace) (Work
 		Organization:    ws.Spec.Organization,
 		Sources:         ws.Spec.Sources,
 		Sizing:          sizingOf(ws.Spec.Sizing),
+		ETag:            k8s.ETag(ws),
 		ResourceVersion: ws.ResourceVersion,
 		CreatedAt:       ws.CreationTimestamp.UTC(),
 		Deleting:        ws.DeletionTimestamp != nil,
@@ -590,7 +607,7 @@ func toolError(op string, err error) *mcp.CallToolResult {
 	case apierrors.IsAlreadyExists(err):
 		return mcp.NewToolResultError(op + ": already exists: " + message(err))
 	case apierrors.IsConflict(err):
-		return mcp.NewToolResultError(op + ": the workspace changed since it was read; read it again and retry: " + message(err))
+		return mcp.NewToolResultError(op + ": the workspace changed since it was read; read it again with get_workspace and retry: " + message(err))
 	}
 	return mcp.NewToolResultErrorFromErr(op, err)
 }
