@@ -660,7 +660,7 @@ Its Organization never changes. It syncs after the save, and again when a Sessio
     },
     "etag": {
       "type": "string",
-      "description": "The etag get_workspace or list_workspaces returned; the update is refused when the workspace changed since"
+      "description": "The etag get_workspace or list_workspaces returned; the update is refused when the workspace's spec changed since (a status update does not count)"
     },
     "resourceVersion": {
       "type": "string",

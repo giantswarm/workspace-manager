@@ -44,7 +44,7 @@ type UpdateInput struct {
 	Sizing  *Sizing           `json:"sizing,omitempty" jsonschema:"Replaces the sizing overrides when given ({} clears them); kept otherwise"`
 	// ETag, when given, refuses the update if the workspace's spec changed
 	// since it was read; it wins over ResourceVersion.
-	ETag string `json:"etag,omitempty" jsonschema:"The etag get_workspace or list_workspaces returned; the update is refused when the workspace changed since"`
+	ETag string `json:"etag,omitempty" jsonschema:"The etag get_workspace or list_workspaces returned; the update is refused when the workspace's spec changed since (a status update does not count)"`
 	// ResourceVersion, when given without ETag, refuses the update if the
 	// workspace changed since it was read.
 	ResourceVersion string `json:"resourceVersion,omitempty" jsonschema:"Replaced by etag; this argument will be removed. Ignored with etag; else the update is refused when the workspace changed since it was read"`
