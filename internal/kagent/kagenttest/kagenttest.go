@@ -19,12 +19,12 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/giantswarm/workspace-manager/internal/kagent"
-	apiv1alpha1 "github.com/giantswarm/workspace-manager/internal/kagent/gen/kagent/api/v1alpha1"
+	apiv1 "github.com/giantswarm/workspace-manager/internal/kagent/gen/kagent/api/v1"
 )
 
 // Server is the fake controller.
 type Server struct {
-	apiv1alpha1.UnimplementedSessionServiceServer
+	apiv1.UnimplementedSessionServiceServer
 
 	// Target is the grpc:// address it listens on.
 	Target string
@@ -47,7 +47,7 @@ func New(t *testing.T) *Server {
 	}
 	s := &Server{Target: "grpc://" + lis.Addr().String(), sessions: map[string]kagent.Session{}}
 	srv := grpc.NewServer()
-	apiv1alpha1.RegisterSessionServiceServer(srv, s)
+	apiv1.RegisterSessionServiceServer(srv, s)
 	go func() { _ = srv.Serve(lis) }()
 	t.Cleanup(srv.Stop)
 	return s
@@ -92,7 +92,7 @@ func (s *Server) Bearers() []string {
 
 // ListSessions answers every Session, all creators only, in id order and
 // pages of PageSize.
-func (s *Server) ListSessions(ctx context.Context, req *apiv1alpha1.ListSessionsRequest) (*apiv1alpha1.ListSessionsResponse, error) {
+func (s *Server) ListSessions(ctx context.Context, req *apiv1.ListSessionsRequest) (*apiv1.ListSessionsResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if md, ok := metadata.FromIncomingContext(ctx); ok {
@@ -115,7 +115,7 @@ func (s *Server) ListSessions(ctx context.Context, req *apiv1alpha1.ListSessions
 	if size <= 0 {
 		size = 2
 	}
-	resp := &apiv1alpha1.ListSessionsResponse{Page: &apiv1alpha1.PageResponse{}}
+	resp := &apiv1.ListSessionsResponse{Page: &apiv1.PageResponse{}}
 	for i, id := range ids {
 		if i == size {
 			resp.Page.NextPageToken = ids[i-1]
@@ -126,8 +126,8 @@ func (s *Server) ListSessions(ctx context.Context, req *apiv1alpha1.ListSessions
 	return resp, nil
 }
 
-func toProto(sess kagent.Session) *apiv1alpha1.Session {
-	out := &apiv1alpha1.Session{Id: sess.ID, Name: sess.Name, Creator: sess.Creator}
+func toProto(sess kagent.Session) *apiv1.Session {
+	out := &apiv1.Session{Id: sess.ID, Name: sess.Name, Creator: sess.Creator}
 	if !sess.CreatedAt.IsZero() {
 		out.CreatedAt = timestamppb.New(sess.CreatedAt)
 	}
@@ -135,9 +135,9 @@ func toProto(sess kagent.Session) *apiv1alpha1.Session {
 		out.LastTurnTime = timestamppb.New(sess.LastTurn)
 	}
 	if sess.Handle != "" {
-		out.VolumeSource = &apiv1alpha1.SessionVolumeSource{
-			Volume: &apiv1alpha1.SessionVolume{CsiDriver: sess.Driver, VolumeHandle: sess.Handle},
-			Mounts: []*apiv1alpha1.SessionVolumeMount{{SubPath: "sessions/${SESSION_ID}", MountPath: "/workspace"}},
+		out.VolumeSource = &apiv1.SessionVolumeSource{
+			Volume: &apiv1.SessionVolume{CsiDriver: sess.Driver, VolumeHandle: sess.Handle},
+			Mounts: []*apiv1.SessionVolumeMount{{SubPath: "sessions/${SESSION_ID}", MountPath: "/workspace"}},
 		}
 	}
 	return out

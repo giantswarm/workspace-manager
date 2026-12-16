@@ -21,7 +21,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 
-	apiv1alpha1 "github.com/giantswarm/workspace-manager/internal/kagent/gen/kagent/api/v1alpha1"
+	apiv1 "github.com/giantswarm/workspace-manager/internal/kagent/gen/kagent/api/v1"
 )
 
 // Target schemes: plaintext h2c (the in-cluster controller Service) and TLS.
@@ -63,7 +63,7 @@ type Session struct {
 // Client reads one kagent controller's Sessions. It is safe for concurrent
 // use.
 type Client struct {
-	sessions  apiv1alpha1.SessionServiceClient
+	sessions  apiv1.SessionServiceClient
 	tokenFile string
 	closeConn func() error
 }
@@ -123,7 +123,7 @@ func Dial(target, tokenFile string) (*Client, error) {
 // NewClient builds a Client on an existing connection (tests serve a fake
 // controller).
 func NewClient(conn grpc.ClientConnInterface, tokenFile string) *Client {
-	return &Client{sessions: apiv1alpha1.NewSessionServiceClient(conn), tokenFile: tokenFile, closeConn: func() error { return nil }}
+	return &Client{sessions: apiv1.NewSessionServiceClient(conn), tokenFile: tokenFile, closeConn: func() error { return nil }}
 }
 
 // Close releases the connection Dial opened.
@@ -139,9 +139,9 @@ func (c *Client) Sessions(ctx context.Context) ([]Session, error) {
 	var out []Session
 	pageToken := ""
 	for range maxPages {
-		resp, err := c.sessions.ListSessions(ctx, &apiv1alpha1.ListSessionsRequest{
+		resp, err := c.sessions.ListSessions(ctx, &apiv1.ListSessionsRequest{
 			AllCreators: true,
-			Page:        &apiv1alpha1.PageRequest{Limit: pageSize, PageToken: pageToken},
+			Page:        &apiv1.PageRequest{Limit: pageSize, PageToken: pageToken},
 		})
 		if err != nil {
 			return nil, fmt.Errorf("kagent: list sessions: %w", err)
@@ -172,7 +172,7 @@ func (c *Client) authenticated(ctx context.Context) (context.Context, error) {
 	return metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+token), nil
 }
 
-func sessionOf(s *apiv1alpha1.Session) Session {
+func sessionOf(s *apiv1.Session) Session {
 	out := Session{ID: s.GetId(), Name: s.GetName(), Creator: s.GetCreator()}
 	if t := s.GetCreatedAt(); t != nil {
 		out.CreatedAt = t.AsTime()
