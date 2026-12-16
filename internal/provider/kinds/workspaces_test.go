@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/giantswarm/mcp-toolkit/k8s"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -188,12 +189,21 @@ func workspaceToolsFlow(t *testing.T, f *toolsFixture) {
 		assert.Equal(t, "acme", created.Organization)
 		assert.Equal(t, "8Gi", created.Sizing.Minimum)
 
-		assert.Contains(t, workspaceNames(ok[api.WorkspacesResult](t, f.call(t, f.member, "list_workspaces", nil))), "platform")
+		listed := ok[api.WorkspacesResult](t, f.call(t, f.member, "list_workspaces", nil))
+		assert.Contains(t, workspaceNames(listed), "platform")
 		assert.NotContains(t, workspaceNames(ok[api.WorkspacesResult](t, f.call(t, f.other, "list_workspaces", nil))), "platform",
 			"another Organization's workspace stays invisible")
 
 		got := ok[api.WorkspaceDetail](t, f.call(t, f.member, "get_workspace", map[string]any{"workspace": "platform"}))
 		assert.Equal(t, created.ResourceVersion, got.Workspace.ResourceVersion)
+		stored, err := f.cfg.Kube.Dynamic().Resource(v1alpha1.WorkspaceResource).Namespace(wsNamespace).Get(context.Background(), "platform", metav1.GetOptions{})
+		require.NoError(t, err)
+		assert.Equal(t, k8s.ETag(stored), got.Workspace.ETag, "get_workspace's etag is the Workspace object's")
+		for _, w := range listed.Workspaces {
+			if w.Name == "platform" {
+				assert.Equal(t, got.Workspace.ETag, w.ETag, "list_workspaces returns get_workspace's etag")
+			}
+		}
 		assert.Empty(t, got.Mirrors, "no mirror before the first sync")
 
 		// The stored workspace and the draft select the same: acme's Go

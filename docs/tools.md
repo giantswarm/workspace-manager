@@ -658,9 +658,13 @@ Its Organization never changes. It syncs after the save, and again when a Sessio
       "description": "Replaces the sizing overrides when given ({} clears them); kept otherwise",
       "additionalProperties": false
     },
+    "etag": {
+      "type": "string",
+      "description": "The etag get_workspace or list_workspaces returned; the update is refused when the workspace's spec changed since (a status update does not count)"
+    },
     "resourceVersion": {
       "type": "string",
-      "description": "The resourceVersion get_workspace returned; the update is refused when the workspace changed since"
+      "description": "Replaced by etag; this argument will be removed. Ignored with etag; else the update is refused when the workspace changed since it was read"
     }
   },
   "required": [
