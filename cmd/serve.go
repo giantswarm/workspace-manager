@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+
 	"github.com/giantswarm/mcp-toolkit/httpx"
 	"github.com/giantswarm/mcp-toolkit/telemetry/metrics"
 	"github.com/giantswarm/mcp-toolkit/telemetry/tracing"
@@ -482,6 +484,10 @@ func workspaceGrants(ctx context.Context, o *serveOptions, issuer string, grants
 }
 
 // loadProviders reads and validates the provider instances.
+// providerHTTP is the client the providers' API calls use: each request is a
+// client span of the call that makes it.
+var providerHTTP = &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)}
+
 func loadProviders(path string) ([]provider.Instance, error) {
 	if path == "" {
 		return nil, nil
@@ -490,7 +496,7 @@ func loadProviders(path string) ([]provider.Instance, error) {
 	if err != nil {
 		return nil, fmt.Errorf("provider configuration: %w", err)
 	}
-	instances, err := kinds.Registry(nil).Load(data)
+	instances, err := kinds.Registry(providerHTTP).Load(data)
 	if err != nil {
 		return nil, fmt.Errorf("provider configuration %s:\n%w", path, err)
 	}
