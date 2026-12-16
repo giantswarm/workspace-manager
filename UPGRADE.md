@@ -7,7 +7,7 @@ A section is headed with the version that ships it (`## 0.17.0 — <title>`).
 A pull request that adds notes heads them `## Next — <title>`; the release
 renames each `Next` to its version.
 
-## Next — two replicas with a PodDisruptionBudget
+## 0.17.18 — two replicas with a PodDisruptionBudget
 
 - **Two replicas.** `replicaCount` defaults to 2 (was 1), spread across nodes
   (`spread`), with a PodDisruptionBudget (`podDisruptionBudget`) that keeps
@@ -19,7 +19,7 @@ renames each `Next` to its version.
   workspace-manager directly, not through muster, set `replicaCount: 1`.
   Calls through muster carry forwarded Dex tokens and need nothing.
 
-## Next — the shared MCP library and chart values on model-manager's layout
+## 0.17.0 — the shared MCP library and chart values on model-manager's layout
 
 The chart takes the value names of the other MCP servers. The old names keep
 working, deprecated; an installation that sets only old names renders the same
