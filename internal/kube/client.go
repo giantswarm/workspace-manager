@@ -8,8 +8,11 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"time"
+
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
@@ -124,6 +127,8 @@ func (l *loggedLimiter) Wait(ctx context.Context) error {
 }
 
 func fromRESTConfig(restCfg *rest.Config) (*Clients, error) {
+	restCfg = rest.CopyConfig(restCfg)
+	restCfg.Wrap(func(transport http.RoundTripper) http.RoundTripper { return otelhttp.NewTransport(transport) })
 	dyn, err := dynamic.NewForConfig(restCfg)
 	if err != nil {
 		return nil, fmt.Errorf("dynamic client: %w", err)
