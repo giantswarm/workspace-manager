@@ -5,46 +5,34 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 	"k8s.io/client-go/rest"
 )
 
-func TestARequestIsAChildSpanOfTheCall(t *testing.T) {
-	recorder := tracetest.NewSpanRecorder()
-	previous := otel.GetTracerProvider()
-	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)))
-	t.Cleanup(func() { otel.SetTracerProvider(previous) })
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+func TestKubernetesRequestCreatesClientSpan(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"major":"1","minor":"34","gitVersion":"v1.34.0"}`))
 	}))
-	defer srv.Close()
-	c, err := fromRESTConfig(&rest.Config{Host: srv.URL})
-	require.NoError(t, err)
+	t.Cleanup(server.Close)
 
-	ctx, call := otel.Tracer("test").Start(t.Context(), "tool.authorize_workspace")
-	_, err = c.Typed().Discovery().RESTClient().Get().AbsPath("/version").Do(ctx).Raw()
-	call.End()
+	config := &rest.Config{Host: server.URL}
+	clients, err := fromRESTConfig(config)
 	require.NoError(t, err)
+	require.Nil(t, config.WrapTransport)
 
-	var clientSpans []sdktrace.ReadOnlySpan
-	for _, s := range recorder.Ended() {
-		if s.SpanKind() == trace.SpanKindClient {
-			clientSpans = append(clientSpans, s)
-		}
-	}
-	require.Len(t, clientSpans, 1)
-	assert.Equal(t, call.SpanContext().SpanID(), clientSpans[0].Parent().SpanID())
-}
+	recorder := tracetest.NewSpanRecorder()
+	tracerProvider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	ctx, parent := tracerProvider.Tracer("test").Start(t.Context(), "tool.authorize_workspace")
+	defer parent.End()
 
-func TestTracingDoesNotChangeTheCallersConfig(t *testing.T) {
-	cfg := &rest.Config{Host: "https://example.invalid"}
-	_, err := fromRESTConfig(cfg)
+	_, err = clients.Typed().Discovery().RESTClient().Get().AbsPath("/version").Do(ctx).Raw()
 	require.NoError(t, err)
-	assert.Nil(t, cfg.WrapTransport)
+	spans := recorder.Ended()
+	require.Len(t, spans, 1)
+	require.Equal(t, trace.SpanKindClient, spans[0].SpanKind())
+	require.Equal(t, parent.SpanContext().SpanID(), spans[0].Parent().SpanID())
 }

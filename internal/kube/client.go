@@ -126,11 +126,9 @@ func (l *loggedLimiter) Wait(ctx context.Context) error {
 	return err
 }
 
-// fromRESTConfig sends every request as a client span of the call that makes
-// it.
 func fromRESTConfig(restCfg *rest.Config) (*Clients, error) {
 	restCfg = rest.CopyConfig(restCfg)
-	restCfg.Wrap(func(rt http.RoundTripper) http.RoundTripper { return otelhttp.NewTransport(rt) })
+	restCfg.Wrap(func(transport http.RoundTripper) http.RoundTripper { return otelhttp.NewTransport(transport) })
 	dyn, err := dynamic.NewForConfig(restCfg)
 	if err != nil {
 		return nil, fmt.Errorf("dynamic client: %w", err)
