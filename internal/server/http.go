@@ -55,6 +55,7 @@ type Config struct {
 // Server is the assembled HTTP server.
 type Server struct {
 	http     *http.Server
+	mcp      *mcpserver.StreamableHTTPServer
 	oauth    *oauthRuntime
 	grants   *grantGuard
 	ready    func() bool
@@ -90,15 +91,15 @@ func New(cfg Config, mcpSrv *mcpserver.MCPServer, log *slog.Logger) (*Server, er
 		s.grants = g
 	}
 	mux := http.NewServeMux()
-	if err := s.routes(mux, cfg, mcpSrv); err != nil {
-		return nil, err
-	}
 	s.http = &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           traced(mux),
 		ReadHeaderTimeout: 10 * time.Second,
 		// No WriteTimeout: MCP streams outlive any fixed value.
 		IdleTimeout: 120 * time.Second,
+	}
+	if err := s.routes(mux, cfg, mcpSrv); err != nil {
+		return nil, err
 	}
 	return s, nil
 }
@@ -162,41 +163,46 @@ func (s *Server) Handler() http.Handler { return s.http.Handler }
 
 // Run serves until ctx is done, then shuts down gracefully.
 func (s *Server) Run(ctx context.Context) error {
-	errCh := make(chan error, 1)
-	go func() {
-		s.log.Info("listening", "addr", s.http.Addr)
-		if err := s.http.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			errCh <- err
-		}
-		close(errCh)
-	}()
-	select {
-	case err := <-errCh:
-		if err != nil {
-			return fmt.Errorf("http server: %w", err)
-		}
-		return nil
-	case <-ctx.Done():
-	}
-	if s.drain > 0 {
+	serving, stopServing := context.WithCancel(context.WithoutCancel(ctx))
+	defer stopServing()
+	stopDrain := context.AfterFunc(ctx, func() {
+		defer stopServing()
 		s.draining.Store(true)
-		s.log.Info("draining: not ready, still serving", "for", s.drain)
-		select {
-		case err := <-errCh:
-			if err != nil {
-				return fmt.Errorf("http server: %w", err)
-			}
-			return nil
-		case <-time.After(s.drain):
+		if s.drain == 0 {
+			return
 		}
+		s.log.Info("draining: not ready, still serving", "for", s.drain)
+		timer := time.NewTimer(s.drain)
+		defer timer.Stop()
+		select {
+		case <-serving.Done():
+		case <-timer.C:
+		}
+	})
+	defer stopDrain()
+
+	shutdownBase := context.WithoutCancel(ctx)
+	var shutdownDeadline time.Time
+	shutdownContext := func() context.Context {
+		shutdownDeadline = time.Now().Add(httpShutdownTimeout)
+		return shutdownBase
 	}
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), httpShutdownTimeout)
-	defer cancel()
+	s.log.Info("listening", "addr", s.http.Addr)
+	err := httpx.RunWithShutdown(serving, s.http, httpShutdownTimeout, shutdownContext, s.mcp.Shutdown)
+	s.draining.Store(true)
+	if err != nil {
+		err = errors.Join(err, s.http.Close())
+	}
 	if s.oauth != nil {
+		if shutdownDeadline.IsZero() {
+			shutdownDeadline = time.Now().Add(httpShutdownTimeout)
+		}
+		shutdownCtx, cancel := context.WithDeadline(shutdownBase, shutdownDeadline)
+		defer cancel()
 		s.oauth.shutdown(shutdownCtx)
 	}
-	if err := s.http.Shutdown(shutdownCtx); err != nil {
-		return fmt.Errorf("shutdown: %w", err)
+	if err != nil {
+		return fmt.Errorf("http server: %w", err)
 	}
 	s.log.Info("server stopped")
 	return nil

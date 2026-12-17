@@ -2,12 +2,15 @@ package server
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -48,14 +51,27 @@ func postMCP(t *testing.T, url, session, body string) *http.Response {
 func TestAnyReplicaAnswers(t *testing.T) {
 	a, b := newTestServer(t), newTestServer(t)
 
-	resp := postMCP(t, a.URL, "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}`)
-	require.Equal(t, http.StatusOK, resp.StatusCode)
-	require.Empty(t, resp.Header.Get("Mcp-Session-Id"))
-
-	resp = postMCP(t, b.URL, "", `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
-	assert.Equal(t, http.StatusAccepted, resp.StatusCode)
-	resp = postMCP(t, b.URL, "", `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	for _, version := range []string{"2025-11-25", "2025-06-18", "2025-03-26"} {
+		t.Run(version, func(t *testing.T) {
+			initialize := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":%q,"capabilities":{},"clientInfo":{"name":"t","version":"0"}}}`, version)
+			response := postMCP(t, a.URL, "", initialize)
+			require.Equal(t, http.StatusOK, response.StatusCode)
+			require.Empty(t, response.Header.Get("Mcp-Session-Id"))
+			body, err := io.ReadAll(response.Body)
+			require.NoError(t, err)
+			require.Contains(t, string(body), `"protocolVersion":"`+version+`"`)
+			response = postMCP(t, b.URL, "", `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+			require.Equal(t, http.StatusAccepted, response.StatusCode)
+			for _, endpoint := range []string{b.URL, a.URL} {
+				response = postMCP(t, endpoint, "", `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+				require.Equal(t, http.StatusOK, response.StatusCode)
+				body, err = io.ReadAll(response.Body)
+				require.NoError(t, err)
+				require.Contains(t, string(body), `"tools":`)
+				require.Empty(t, response.Header.Get("Mcp-Session-Id"))
+			}
+		})
+	}
 }
 
 // A browser on another origin is refused unless its origin is trusted
@@ -157,6 +173,16 @@ func TestRunDrainsBeforeShutdown(t *testing.T) {
 	require.NoError(t, l.Close())
 	srv, err := New(Config{Addr: addr, Drain: 500 * time.Millisecond}, api.NewMCPServer(api.Config{}, "test"), quiet())
 	require.NoError(t, err)
+	cleanupDial := make(chan error, 1)
+	srv.oauth = &oauthRuntime{log: quiet(), cleanup: func(ctx context.Context) error {
+		dialer := net.Dialer{Timeout: time.Second}
+		connection, err := dialer.DialContext(ctx, "tcp", addr)
+		if err == nil {
+			_ = connection.Close()
+		}
+		cleanupDial <- err
+		return nil
+	}}
 	var accepted sync.Map
 	srv.http.ConnState = func(connection net.Conn, state http.ConnState) {
 		if state == http.StateNew {
@@ -185,15 +211,42 @@ func TestRunDrainsBeforeShutdown(t *testing.T) {
 		return exists
 	}, time.Second, time.Millisecond)
 
+	stream, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+addr+"/mcp", nil)
+	require.NoError(t, err)
+	stream.Header.Set("Accept", "text/event-stream")
+	streamClient := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 5 * time.Second}
+	response, err := streamClient.Do(stream)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = response.Body.Close() })
+	require.Equal(t, http.StatusOK, response.StatusCode)
+	require.Contains(t, response.Header.Get("Content-Type"), "text/event-stream")
+	streamDone := make(chan error, 1)
+	go func() {
+		_, err := io.Copy(io.Discard, response.Body)
+		streamDone <- err
+	}()
+	select {
+	case err := <-streamDone:
+		t.Fatalf("MCP stream closed before shutdown: %v", err)
+	default:
+	}
+
 	stop()
 	require.Eventually(t, func() bool { c, err := get(); return err == nil && c == http.StatusServiceUnavailable }, time.Second, 10*time.Millisecond,
 		"the stop signal closed the listener at once instead of draining")
+	select {
+	case err := <-streamDone:
+		require.NoError(t, err)
+	case <-time.After(3 * time.Second):
+		t.Fatal("MCP stream remained open during shutdown")
+	}
 	select {
 	case err := <-done:
 		require.NoError(t, err)
 	case <-time.After(httpShutdownTimeout + time.Second):
 		t.Fatal("not stopped within the shutdown deadline")
 	}
+	require.ErrorIs(t, <-cleanupDial, syscall.ECONNREFUSED, "OAuth cleanup ran while the server could still accept requests")
 	_, err = get()
 	assert.Error(t, err, "still serving after the drain")
 }
