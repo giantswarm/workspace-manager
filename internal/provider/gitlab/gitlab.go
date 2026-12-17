@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/giantswarm/gitops-commit/forge"
 	forgegitlab "github.com/giantswarm/gitops-commit/forge/gitlab"
 	"golang.org/x/oauth2"
 	"golang.org/x/sync/errgroup"
@@ -162,11 +163,13 @@ func (k *Kind) SecretRefs() []provider.SecretRef {
 // Person implements provider.Kind: the username GET /user answers for the
 // person's OAuth token.
 func (k *Kind) Person(ctx context.Context, cred oauth2.TokenSource) (string, error) {
-	var user struct {
-		Username string `json:"username"`
-	}
-	if err := k.get(ctx, cred, "/user", &user); err != nil {
+	reader, err := k.readerFor(cred)
+	if err != nil {
 		return "", err
+	}
+	user, err := reader.CurrentUser(ctx)
+	if err != nil {
+		return "", mapCredentialRefusal(err)
 	}
 	if user.Username == "" {
 		return "", errors.New("GET /user: no username in the answer")
@@ -296,21 +299,27 @@ func (k *Kind) Readable(ctx context.Context, cred oauth2.TokenSource, owner stri
 // follows a renamed project's old path), is one the listing would not have
 // named either.
 func (k *Kind) readEach(ctx context.Context, cred oauth2.TokenSource, owner string, names []string) ([]project, error) {
+	reader, err := k.readerFor(cred)
+	if err != nil {
+		return nil, err
+	}
 	found := make([]*project, len(names))
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(projectLookups)
 	for i, n := range names {
 		g.Go(func() error {
-			var p project
 			full := owner + "/" + strings.ReplaceAll(n, SubgroupSeparator, "/")
-			err := k.get(gctx, cred, "/projects/"+url.PathEscape(full), &p)
-			var se *statusError
+			record, visible, err := reader.ReadProject(gctx, full, false)
+			authError, isAuthError := errors.AsType[*forge.AuthError](err)
 			switch {
-			case errors.As(err, &se) && !se.limited && (se.status == http.StatusNotFound || se.status == http.StatusForbidden):
+			case isAuthError && authError.Status == http.StatusForbidden:
 				return nil
 			case err != nil:
-				return fmt.Errorf("reading %s: %w", full, err)
+				return fmt.Errorf("reading %s: %w", full, mapCredentialRefusal(err))
+			case !visible:
+				return nil
 			}
+			p := project(record)
 			if p.EmptyRepo || p.DefaultBranch == "" || !p.under(owner) || !strings.EqualFold(p.name(owner), n) {
 				return nil
 			}
@@ -417,21 +426,7 @@ func (k *Kind) getPages(ctx context.Context, cred oauth2.TokenSource, first stri
 
 // project is what the listing reads of a project; the repository size is in
 // bytes.
-type project struct {
-	ID                int64     `json:"id"`
-	Path              string    `json:"path"`
-	PathWithNamespace string    `json:"path_with_namespace"`
-	Topics            []string  `json:"topics"`
-	Archived          bool      `json:"archived"`
-	ForkedFrom        *struct{} `json:"forked_from_project"`
-	LastActivityAt    time.Time `json:"last_activity_at"`
-	HTTPURLToRepo     string    `json:"http_url_to_repo"`
-	DefaultBranch     string    `json:"default_branch"`
-	EmptyRepo         bool      `json:"empty_repo"`
-	Statistics        *struct {
-		RepositorySize int64 `json:"repository_size"`
-	} `json:"statistics"`
-}
+type project forgegitlab.Project
 
 func (p project) under(owner string) bool {
 	return len(p.PathWithNamespace) > len(owner) && strings.EqualFold(p.PathWithNamespace[:len(owner)+1], owner+"/")
@@ -452,7 +447,7 @@ func (p project) item(owner string) provider.Item {
 		Topics:        p.Topics,
 		Archived:      p.Archived,
 		Fork:          p.ForkedFrom != nil,
-		CloneURL:      p.HTTPURLToRepo,
+		CloneURL:      p.CloneURL,
 		DefaultBranch: p.DefaultBranch,
 	}
 	if p.Statistics != nil {
@@ -523,11 +518,7 @@ func (c *byActivity[T]) failed(p project) (T, bool) {
 // leaves the item its last known date, or none, and the listing goes on; a
 // language that cannot be read fails it.
 func (k *Kind) items(ctx context.Context, cred oauth2.TokenSource, owner string, projects []project, withLanguage bool) ([]provider.Item, error) {
-	client := *k.http
-	if cred != nil {
-		client.Transport = &oauth2.Transport{Base: client.Transport, Source: cred}
-	}
-	reader, err := forgegitlab.NewWithAPI(k.web.String(), k.api.String(), &client)
+	reader, err := k.readerFor(cred)
 	if err != nil {
 		return nil, err
 	}
@@ -536,12 +527,12 @@ func (k *Kind) items(ctx context.Context, cred oauth2.TokenSource, owner string,
 	g.SetLimit(projectLookups)
 	for i, p := range projects {
 		items[i] = p.item(owner)
-		id := "/projects/" + strconv.FormatInt(p.ID, 10)
+		id := strconv.FormatInt(p.ID, 10)
 		if head, ok := k.heads.get(p); ok {
 			items[i].LastChange = head
 		} else {
 			g.Go(func() error {
-				commit, err := reader.ReadCommit(gctx, strconv.FormatInt(p.ID, 10), p.DefaultBranch)
+				commit, err := reader.ReadCommit(gctx, id, p.DefaultBranch)
 				if err != nil {
 					if gctx.Err() != nil {
 						return gctx.Err()
@@ -567,9 +558,9 @@ func (k *Kind) items(ctx context.Context, cred oauth2.TokenSource, owner string,
 			continue
 		}
 		g.Go(func() error {
-			var shares map[string]float64
-			if err := k.get(gctx, cred, id+"/languages", &shares); err != nil {
-				return fmt.Errorf("listing %s: the languages of %s: %w", owner, p.PathWithNamespace, err)
+			shares, err := reader.ProjectLanguages(gctx, id)
+			if err != nil {
+				return fmt.Errorf("listing %s: the languages of %s: %w", owner, p.PathWithNamespace, mapCredentialRefusal(err))
 			}
 			lang := primary(shares)
 			k.langs.put(p, lang)
@@ -593,8 +584,18 @@ func primary(shares map[string]float64) string {
 	return best
 }
 
-func (k *Kind) get(ctx context.Context, cred oauth2.TokenSource, path string, out any) error {
-	_, err := k.getPage(ctx, cred, k.api.String()+path, out)
+func (k *Kind) readerFor(credential oauth2.TokenSource) (*forgegitlab.Reader, error) {
+	client := *k.http
+	if credential != nil {
+		client.Transport = &oauth2.Transport{Base: client.Transport, Source: credential}
+	}
+	return forgegitlab.NewWithAPI(k.web.String(), k.api.String(), &client)
+}
+
+func mapCredentialRefusal(err error) error {
+	if authError, ok := errors.AsType[*forge.AuthError](err); ok && authError.Status == http.StatusUnauthorized {
+		return fmt.Errorf("%w: %w", provider.ErrCredentialRefused, err)
+	}
 	return err
 }
 

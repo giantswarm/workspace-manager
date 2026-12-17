@@ -3,6 +3,7 @@ package gitlab_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/giantswarm/gitops-commit/forge"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
@@ -362,7 +364,10 @@ func TestReadableFailsOnAnAnswerOtherThanNotReadable(t *testing.T) {
 	k := instance(t, s)
 	_, err := k.Readable(context.Background(), oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "revoked"}), "acme", []string{"api"})
 	require.ErrorIs(t, err, provider.ErrCredentialRefused, "a revoked sign-in asks to connect again")
-	assert.Contains(t, err.Error(), "reading acme/api: GET /api/v4/projects/acme%2Fapi: 401")
+	authError, ok := errors.AsType[*forge.AuthError](err)
+	require.True(t, ok)
+	assert.Equal(t, http.StatusUnauthorized, authError.Status)
+	assert.Contains(t, err.Error(), "reading acme/api")
 }
 
 func TestMissingToken(t *testing.T) {
