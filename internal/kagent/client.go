@@ -1,8 +1,8 @@
 // Package kagent reads the kagent controller's Sessions for the session
 // directories' cleanup: SessionService/ListSessions over every creator,
 // walked to the end, as the manager's own ServiceAccount. Each Session
-// carries its last turn and the workspace volume it works in; the cleanup
-// needs nothing else from kagent.
+// carries the workspace volume it works in; the cleanup needs nothing else
+// from kagent.
 package kagent
 
 import (
@@ -14,7 +14,6 @@ import (
 	"net/url"
 	"os"
 	"strings"
-	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
@@ -50,10 +49,6 @@ type Session struct {
 	ID      string
 	Name    string
 	Creator string
-	// CreatedAt is when the Session was created; LastTurn when its last turn
-	// was dispatched, zero before the first.
-	CreatedAt time.Time
-	LastTurn  time.Time
 	// Driver and Handle name the workspace volume the Session works in, by
 	// its CSI driver and the driver's handle; empty for a Session without
 	// one.
@@ -174,12 +169,6 @@ func (c *Client) authenticated(ctx context.Context) (context.Context, error) {
 
 func sessionOf(s *apiv1.Session) Session {
 	out := Session{ID: s.GetId(), Name: s.GetName(), Creator: s.GetCreator()}
-	if t := s.GetCreatedAt(); t != nil {
-		out.CreatedAt = t.AsTime()
-	}
-	if t := s.GetLastTurnTime(); t != nil {
-		out.LastTurn = t.AsTime()
-	}
 	if v := s.GetVolumeSource().GetVolume(); v != nil {
 		out.Driver, out.Handle = v.GetCsiDriver(), v.GetVolumeHandle()
 	}

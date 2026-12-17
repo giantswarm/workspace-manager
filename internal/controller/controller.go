@@ -37,8 +37,8 @@ import (
 // event, and how long after a failed cycle the next one is tried.
 const DefaultResync = 10 * time.Minute
 
-// DefaultSessionCleanupAfter is how long a Session's directory outlives the
-// Session's last turn: 14 days, the platform's Session idle TTL.
+// DefaultSessionCleanupAfter is how long a directory whose Session kagent
+// does not know outlives the sync that first found it: 14 days.
 const DefaultSessionCleanupAfter = 14 * 24 * time.Hour
 
 // DeletionRecheck is how long after its last cycle a deleted workspace whose
@@ -87,17 +87,17 @@ type Config struct {
 	Resync time.Duration
 	// Sizing sizes each volume; the zero value is DefaultSizing.
 	Sizing Sizing
-	// SessionCleanupAfter is how long a Session's directory outlives the
-	// Session's last turn (the chart's sessions.cleanupAfter); zero is
-	// DefaultSessionCleanupAfter.
+	// SessionCleanupAfter is how long a directory whose Session kagent does
+	// not know outlives the sync that first found it (the chart's
+	// sessions.cleanupAfter); zero is DefaultSessionCleanupAfter.
 	SessionCleanupAfter time.Duration
 	// SessionPoll is how often kagent's Sessions are listed, once for every
 	// workspace, for a Session deleted since the last sync: its directory
 	// goes in a cleanup-only Job (the chart's sessions.poll); zero is
 	// DefaultSessionPoll.
 	SessionPoll time.Duration
-	// Sessions lists kagent's Sessions, whose last turns the session
-	// directories' cleanup works from; nil cleans up no directory.
+	// Sessions lists kagent's Sessions, which the session directories'
+	// cleanup works from; nil cleans up no directory.
 	Sessions Sessions
 	// Listings resolve a workspace's sources; nil fails every cycle.
 	Listings Listings

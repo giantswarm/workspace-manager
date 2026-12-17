@@ -78,7 +78,7 @@ func TestServeControllerFlags(t *testing.T) {
 	f := newServeCmd().Flags()
 	for name, def := range map[string]string{
 		"sync-cycle":               controller.DefaultResync.String(),
-		"sessions-cleanup-after":   "336h0m0s", // 14 days, kagent's Session idle TTL on the platform
+		"sessions-cleanup-after":   "336h0m0s", // 14 days
 		"sessions-poll":            controller.DefaultSessionPoll.String(),
 		"sizing-factor":            "1.5",
 		"sizing-headroom":          "4Gi",

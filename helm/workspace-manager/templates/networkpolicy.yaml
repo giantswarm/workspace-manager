@@ -97,7 +97,7 @@ spec:
           port: {{ .port }}
     {{- end }}
     {{- if .Values.kagent.address }}
-    # kagent's API: every Session's last turn, for the session directories'
+    # kagent's API: the Session listing, for the session directories'
     # cleanup.
     - to:
         - namespaceSelector:

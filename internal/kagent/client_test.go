@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
@@ -17,8 +16,7 @@ import (
 
 func TestSessionsWalksEveryPage(t *testing.T) {
 	srv := kagenttest.New(t)
-	turn := time.Date(2026, 10, 9, 12, 0, 0, 0, time.UTC)
-	srv.Put(kagent.Session{ID: "a", Name: "Fix the flaky test", Creator: "you@example.com", CreatedAt: turn.Add(-time.Hour), LastTurn: turn, Driver: "efs.csi.aws.com", Handle: "fs-1::fsap-1"})
+	srv.Put(kagent.Session{ID: "a", Name: "Fix the flaky test", Creator: "you@example.com", Driver: "efs.csi.aws.com", Handle: "fs-1::fsap-1"})
 	srv.Put(kagent.Session{ID: "b", Creator: "ana@example.com"})
 	srv.Put(kagent.Session{ID: "c"})
 	token := filepath.Join(t.TempDir(), "token")
@@ -30,9 +28,8 @@ func TestSessionsWalksEveryPage(t *testing.T) {
 	got, err := c.Sessions(context.Background())
 	require.NoError(t, err)
 	require.Len(t, got, 3, "three Sessions over two pages")
-	require.Equal(t, kagent.Session{ID: "a", Name: "Fix the flaky test", Creator: "you@example.com", CreatedAt: turn.Add(-time.Hour), LastTurn: turn,
+	require.Equal(t, kagent.Session{ID: "a", Name: "Fix the flaky test", Creator: "you@example.com",
 		Driver: "efs.csi.aws.com", Handle: "fs-1::fsap-1"}, got[0])
-	require.True(t, got[1].LastTurn.IsZero(), "no turn yet")
 	require.Empty(t, got[1].Handle, "no workspace volume")
 	require.Equal(t, []string{"Bearer sa-token", "Bearer sa-token"}, srv.Bearers(), "every page carries the token")
 
