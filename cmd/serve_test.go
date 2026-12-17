@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/giantswarm/mcp-toolkit/k8s"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
@@ -29,10 +30,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/client-go/discovery"
-	"k8s.io/client-go/dynamic"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
-	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 
 	"github.com/giantswarm/workspace-manager/internal/controller"
@@ -258,28 +256,18 @@ func TestServeControllerConfigFailsTheStart(t *testing.T) {
 	}
 }
 
-// kubeClients are fake clients as kube.Client.
-type kubeClients struct {
-	kubernetes.Interface
-	dynamic dynamic.Interface
-}
-
-func (c kubeClients) Typed() kubernetes.Interface             { return c.Interface }
-func (c kubeClients) Dynamic() dynamic.Interface              { return c.dynamic }
-func (c kubeClients) Discovery() discovery.DiscoveryInterface { return c.Interface.Discovery() }
-
 func TestWorkspaceGrantsFailTheStart(t *testing.T) {
 	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 	der, err := x509.MarshalPKCS8PrivateKey(ecKey)
 	require.NoError(t, err)
-	clients := kubeClients{Interface: fake.NewClientset(&corev1.Secret{
+	clients := &k8s.Clients{Clientset: fake.NewClientset(&corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: "workspace-manager-keys", Namespace: "wm"},
 		Data: map[string][]byte{
 			"grant": pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}),
 			"bytes": make([]byte, 32),
 		},
-	}), dynamic: dynamicfake.NewSimpleDynamicClient(runtime.NewScheme())}
+	}), Dynamic: dynamicfake.NewSimpleDynamicClient(runtime.NewScheme())}
 	ctx := context.Background()
 	grants := func(ref string, mutate ...func(*serveOptions)) error {
 		o := validServeOptions()

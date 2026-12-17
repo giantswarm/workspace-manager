@@ -3,13 +3,15 @@ package kube
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
-	"k8s.io/client-go/rest"
 )
 
 func TestKubernetesRequestCreatesClientSpan(t *testing.T) {
@@ -19,17 +21,18 @@ func TestKubernetesRequestCreatesClientSpan(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	config := &rest.Config{Host: server.URL}
-	clients, err := fromRESTConfig(config)
+	path := filepath.Join(t.TempDir(), "kubeconfig")
+	data := strings.Replace(kubeconfig, "https://lab.example.test:6443", server.URL, 1)
+	require.NoError(t, os.WriteFile(path, []byte(data), 0o600))
+	clients, err := New(Config{Kubeconfig: path})
 	require.NoError(t, err)
-	require.Nil(t, config.WrapTransport)
 
 	recorder := tracetest.NewSpanRecorder()
 	tracerProvider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 	ctx, parent := tracerProvider.Tracer("test").Start(t.Context(), "tool.authorize_workspace")
 	defer parent.End()
 
-	_, err = clients.Typed().Discovery().RESTClient().Get().AbsPath("/version").Do(ctx).Raw()
+	_, err = clients.Discovery.RESTClient().Get().AbsPath("/version").Do(ctx).Raw()
 	require.NoError(t, err)
 	spans := recorder.Ended()
 	require.Len(t, spans, 1)

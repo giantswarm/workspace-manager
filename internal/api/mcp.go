@@ -19,9 +19,10 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/giantswarm/mcp-toolkit/k8s"
+
 	"github.com/giantswarm/workspace-manager/internal/authorize"
 	"github.com/giantswarm/workspace-manager/internal/controller"
-	"github.com/giantswarm/workspace-manager/internal/kube"
 	"github.com/giantswarm/workspace-manager/internal/muster"
 	"github.com/giantswarm/workspace-manager/internal/provider"
 	"github.com/giantswarm/workspace-manager/internal/workspace"
@@ -32,7 +33,7 @@ const tracerName = "github.com/giantswarm/workspace-manager"
 // Config is what the tools work with.
 type Config struct {
 	// Kube is the manager's ServiceAccount clients.
-	Kube kube.Client
+	Kube *k8s.Clients
 	// Namespace is where the workspaces and everything they own live.
 	Namespace string
 	// Organizations decides who may read and write an Organization's
@@ -89,8 +90,8 @@ func NewMCPServer(cfg Config, version string) *mcpserver.MCPServer {
 		for i, p := range cfg.Providers {
 			names[i] = p.Name
 		}
-		store := workspace.NewStore(cfg.Kube.Dynamic(), cfg.Namespace, cfg.Organizations, names)
-		addWorkspaceTools(s, &workspaceTools{store: store, core: cfg.Kube.Typed(), namespace: cfg.Namespace, now: time.Now})
+		store := workspace.NewStore(cfg.Kube.Dynamic, cfg.Namespace, cfg.Organizations, names)
+		addWorkspaceTools(s, &workspaceTools{store: store, core: cfg.Kube.Clientset, namespace: cfg.Namespace, now: time.Now})
 		if len(cfg.Providers) > 0 {
 			addOwnersTool(s, store, cfg.Providers, cfg.Grants)
 		}

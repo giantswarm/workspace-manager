@@ -3,17 +3,15 @@
 package kinds
 
 import (
-	"context"
 	"path/filepath"
 	"testing"
 
+	"github.com/giantswarm/mcp-toolkit/k8s"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/client-go/dynamic"
-	"k8s.io/client-go/kubernetes"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
 	"github.com/giantswarm/workspace-manager/api/v1alpha1"
@@ -31,13 +29,12 @@ func TestWorkspaceToolsEnvtest(t *testing.T) {
 	cfg, err := env.Start()
 	require.NoError(t, err, "envtest needs KUBEBUILDER_ASSETS (make test-envtest sets it)")
 	t.Cleanup(func() { _ = env.Stop() })
-	core, err := kubernetes.NewForConfig(cfg)
+	clients, err := k8s.NewClients(cfg)
 	require.NoError(t, err)
-	_, err = core.CoreV1().Namespaces().Create(context.Background(), &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: wsNamespace}}, metav1.CreateOptions{})
+	core, dyn := clients.Clientset, clients.Dynamic
+	_, err = core.CoreV1().Namespaces().Create(t.Context(), &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: wsNamespace}}, metav1.CreateOptions{})
 	require.NoError(t, err)
-	dyn, err := dynamic.NewForConfig(cfg)
-	require.NoError(t, err)
-	f := newToolsFixture(t, kubeClients{dyn: dyn, core: core})
+	f := newToolsFixture(t, clients)
 
 	workspaceToolsFlow(t, f)
 
@@ -53,7 +50,7 @@ func TestWorkspaceToolsEnvtest(t *testing.T) {
 			refused(t, f.call(t, f.member, "create_workspace", c.args), "invalid workspace: ")
 			refused(t, f.call(t, f.member, "create_workspace", c.args), c.want)
 		}
-		list, err := dyn.Resource(v1alpha1.WorkspaceResource).Namespace(wsNamespace).List(context.Background(), metav1.ListOptions{})
+		list, err := dyn.Resource(v1alpha1.WorkspaceResource).Namespace(wsNamespace).List(t.Context(), metav1.ListOptions{})
 		require.NoError(t, err)
 		require.Empty(t, list.Items)
 	})
@@ -95,10 +92,10 @@ func TestWorkspaceToolsEnvtest(t *testing.T) {
 	t.Run("a status update does not make the etag stale", func(t *testing.T) {
 		read := ok[api.Workspace](t, f.call(t, f.member, "create_workspace", map[string]any{"name": "etag-status", "organization": "acme", "sources": platformSources}))
 		workspaces := dyn.Resource(v1alpha1.WorkspaceResource).Namespace(wsNamespace)
-		u, err := workspaces.Get(context.Background(), "etag-status", metav1.GetOptions{})
+		u, err := workspaces.Get(t.Context(), "etag-status", metav1.GetOptions{})
 		require.NoError(t, err)
 		require.NoError(t, unstructured.SetNestedStringSlice(u.Object, []string{"acme/repo-030"}, "status", "repositories"))
-		synced, err := workspaces.UpdateStatus(context.Background(), u, metav1.UpdateOptions{})
+		synced, err := workspaces.UpdateStatus(t.Context(), u, metav1.UpdateOptions{})
 		require.NoError(t, err)
 		require.NotEqual(t, read.ResourceVersion, synced.GetResourceVersion(), "the status update moved the resourceVersion")
 
