@@ -29,7 +29,7 @@ type Grants struct {
 	// token of, each App named after its instance.
 	Apps []provider.Instance
 	// CacheTTL bounds how long a verified token is trusted without asking the
-	// provider again (zero: DefaultPinCacheTTL).
+	// provider again (zero: defaultGrantCacheTTL).
 	CacheTTL time.Duration
 }
 
@@ -92,8 +92,12 @@ func (g *grantGuard) protect(next http.Handler) http.Handler {
 	})
 }
 
-// tokenVerifier asks a token's provider whether it accepts it, and remembers
-// a yes for a while: a revoked token must stop working soon.
+const (
+	defaultGrantCacheTTL = 5 * time.Minute
+	grantCacheMax        = 10_000
+)
+
+// tokenVerifier caches successful provider verification until its cache entry expires.
 type tokenVerifier struct {
 	ttl time.Duration
 
@@ -103,7 +107,7 @@ type tokenVerifier struct {
 
 func newTokenVerifier(ttl time.Duration) *tokenVerifier {
 	if ttl <= 0 {
-		ttl = DefaultPinCacheTTL
+		ttl = defaultGrantCacheTTL
 	}
 	return &tokenVerifier{ttl: ttl, cache: map[[sha256.Size]byte]time.Time{}}
 }
@@ -123,14 +127,14 @@ func (v *tokenVerifier) verify(ctx context.Context, kind provider.Kind, token st
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if len(v.cache) >= pinCacheMax {
+	if len(v.cache) >= grantCacheMax {
 		for k, until := range v.cache {
 			if !now.Before(until) {
 				delete(v.cache, k)
 			}
 		}
 	}
-	if len(v.cache) < pinCacheMax {
+	if len(v.cache) < grantCacheMax {
 		v.cache[key] = now.Add(v.ttl)
 	}
 	return nil

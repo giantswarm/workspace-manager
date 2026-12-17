@@ -1,7 +1,6 @@
 // Package server assembles the single HTTP listener: health endpoints and the
 // MCP streamable-HTTP endpoint behind the OAuth guard when configured, with
-// the person's provider App tokens muster attaches (Grants) and behind
-// muster's App pin before it when pinned (Pin). Without
+// the person's provider App tokens muster attaches (Grants). Without
 // OAuth there is no authentication and no caller: only a server nothing but a
 // trusted proxy can reach runs that way, and every tool that needs the
 // caller's Organization refuses.
@@ -33,11 +32,6 @@ type Config struct {
 	// this server's own, and every call carries the caller's identity and
 	// Dex token.
 	OAuth *OAuthConfig
-	// Pin, when set, makes the MCP endpoint muster's registration pinned to
-	// a provider instance's App: the bearer is the person's App token,
-	// muster's grant, and the Dex ID token arrives in
-	// ForwardedIdentityHeader. It needs OAuth, which validates that token.
-	Pin *Pin
 	// Grants, when set, reads the person's token of each provider instance's
 	// App muster attaches to the call (muster.GrantHeader). It needs OAuth,
 	// which validates the person's Dex ID token.
@@ -63,7 +57,6 @@ type Server struct {
 	http     *http.Server
 	mcp      *mcpserver.StreamableHTTPServer
 	oauth    *oauthRuntime
-	pin      *pinGuard
 	grants   *grantGuard
 	ready    func() bool
 	drain    time.Duration
@@ -86,16 +79,6 @@ func New(cfg Config, mcpSrv *mcpserver.MCPServer, log *slog.Logger) (*Server, er
 			return nil, err
 		}
 		s.oauth = o
-	}
-	if cfg.Pin != nil {
-		if s.oauth == nil {
-			return nil, errors.New("muster pin: needs OAuth, which validates the forwarded ID token")
-		}
-		p, err := newPinGuard(*cfg.Pin, log)
-		if err != nil {
-			return nil, err
-		}
-		s.pin = p
 	}
 	if cfg.Grants != nil {
 		if s.oauth == nil {
@@ -162,8 +145,7 @@ func traced(mux *http.ServeMux) http.Handler {
 
 // guard requires an authenticated caller when OAuth is on, then reads the
 // person's App tokens muster attaches, so no provider is asked about a token
-// of a call nobody authenticated; when pinned, the pinned App's token comes
-// first.
+// of a call nobody authenticated.
 func (s *Server) guard(next http.Handler) http.Handler {
 	if s.oauth == nil {
 		return next
@@ -173,9 +155,6 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		h = s.grants.protect(h)
 	}
 	h = s.oauth.protect(h)
-	if s.pin != nil {
-		h = s.pin.protect(h)
-	}
 	return h
 }
 

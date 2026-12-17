@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"golang.org/x/oauth2"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -96,4 +98,49 @@ func TestProviderAppGrants(t *testing.T) {
 	rec = call(dexToken, map[string]string{"github": "ghu_alice"})
 	require.Equal(t, http.StatusNoContent, rec.Code)
 	assert.Equal(t, 1, github.asked, "a verified token is trusted for the cache's time")
+}
+
+// personKind is a provider that knows its people's tokens: token → account.
+type personKind map[string]string
+
+func (k personKind) List(context.Context, oauth2.TokenSource, string) ([]provider.Item, error) {
+	return nil, nil
+}
+
+func (k personKind) Readable(context.Context, oauth2.TokenSource, string, []string) ([]provider.Item, error) {
+	return nil, nil
+}
+
+func (k personKind) SyncCredential(context.Context, provider.Secrets, string) (oauth2.TokenSource, error) {
+	return nil, nil
+}
+
+func (k personKind) Person(_ context.Context, cred oauth2.TokenSource) (string, error) {
+	tok, err := cred.Token()
+	if err != nil {
+		return "", err
+	}
+	if who, ok := k[tok.AccessToken]; ok {
+		return who, nil
+	}
+	return "", provider.ErrCredentialRefused
+}
+
+func (k personKind) Owners(context.Context, oauth2.TokenSource) ([]provider.Owner, error) {
+	return nil, nil
+}
+
+func (k personKind) Hosts() provider.Hosts { return provider.Hosts{} }
+
+func (k personKind) SecretRefs() []provider.SecretRef { return nil }
+
+// countingKind counts the provider's answers about the person.
+type countingKind struct {
+	provider.Kind
+	asked int
+}
+
+func (k *countingKind) Person(ctx context.Context, cred oauth2.TokenSource) (string, error) {
+	k.asked++
+	return k.Kind.Person(ctx, cred)
 }

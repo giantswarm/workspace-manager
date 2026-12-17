@@ -46,7 +46,7 @@ func TestGitHubAndGitLabSideBySide(t *testing.T) {
 			{Name: "github", KindName: github.KindName, Kind: ghKind},
 			{Name: "gitlab", KindName: gitlab.KindName, Kind: glKind},
 		},
-		Grants:         muster.Grants{Apps: []string{"github", "gitlab"}, Server: "workspace-manager"},
+		Grants:         muster.Grants{Apps: []string{"github", "gitlab"}},
 		Signer:         &grant.Signer{Keys: keys, Issuer: "https://wm.example.com", Audience: "kagent", TTL: 2 * time.Minute},
 		Broker:         "workspace-manager",
 		AgentNamespace: agentNamespace,

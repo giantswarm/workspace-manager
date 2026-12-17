@@ -1,10 +1,10 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "workspace-manager.fullname" . }}
+  name: {{ include "helm-mcp-lib.fullname" . }}
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "workspace-manager.labels" . | nindent 4 }}
+    {{- include "helm-mcp-lib.labels" . | nindent 4 }}
   {{- if .Values.spread.enabled }}
   annotations:
     ignore-check.kube-linter.io/no-anti-affinity: "The replicas are spread with topologySpreadConstraints."
@@ -14,7 +14,7 @@ spec:
   revisionHistoryLimit: {{ .Values.revisionHistoryLimit }}
   selector:
     matchLabels:
-      {{- include "workspace-manager.selectorLabels" . | nindent 6 }}
+      {{- include "helm-mcp-lib.selectorLabels" . | nindent 6 }}
   template:
     metadata:
       annotations:
@@ -31,8 +31,13 @@ spec:
         (image, security contexts, scheduling) are this pod's too.
         */}}
         checksum/sync-job: {{ toYaml .Values.sync.job | sha256sum }}
+        {{- if include "workspace-manager.sharedOAuth" . }}
+        {{- with (include "helm-mcp-lib.oauth.encryptionKey" . | fromJson).checksum }}
+        checksum/oauth-encryption-key: {{ . | quote }}
+        {{- end }}
+        {{- end }}
       labels:
-        {{- include "workspace-manager.labels" . | nindent 8 }}
+        {{- include "helm-mcp-lib.labels" . | nindent 8 }}
         {{- with .Values.podLabels }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -41,7 +46,7 @@ spec:
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      serviceAccountName: {{ include "workspace-manager.serviceAccountName" . }}
+      serviceAccountName: {{ include "helm-mcp-lib.serviceAccountName" . }}
       {{- /*
       The manager acts as its ServiceAccount (rbac.yaml).
       */}}
@@ -106,11 +111,6 @@ spec:
             {{- /* The person's provider tokens: muster's grants of these instances' Apps. */}}
             - --muster-provider-apps={{ join "," . }}
             {{- end }}
-            {{- with .Values.muster.mcpServer.auth.provider }}
-            {{- /* The person's provider token: muster's grant of this instance's App. */}}
-            - --muster-provider={{ . }}
-            - --muster-server={{ $.Values.muster.mcpServer.name }}
-            {{- end }}
             {{- with .Values.grant.signingKey.name }}
             {{- /* The workspace grant's signing key, read at start. */}}
             - --grant-signing-key={{ . }}/{{ required "grant.signingKey.key is required with grant.signingKey.name" $.Values.grant.signingKey.key }}
@@ -131,18 +131,17 @@ spec:
           The metrics exporter env below always contributes at least one
           entry (prometheus or none), so this block is unconditional.
           */}}
+          {{- $legacyKey := and .Values.oauth.enabled (not (include "workspace-manager.sharedOAuth" .)) .Values.oauth.encryptionKey.secretKeyRef.name }}
           env:
-            - name: POD_NAMESPACE
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.namespace
-            {{- /* This replica's name in the controller's leader election. */}}
-            - name: POD_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.name
             {{- if .Values.oauth.enabled }}
+            {{- if include "workspace-manager.sharedOAuth" . }}
+            {{- include "helm-mcp-lib.oauth.env" . | nindent 12 }}
+            {{- else }}
             {{- $oauth := include "workspace-manager.oauth" . | fromJson }}
+            {{- if $legacyKey }}
+            - name: OAUTH_ENCRYPTION_KEY_FILE
+              value: /etc/workspace-manager/oauth-encryption/key
+            {{- end }}
             {{- /* mcp-oauth's settings (oauthconfig). */}}
             - name: OAUTH_ISSUER
               value: {{ $oauth.issuer | quote }}
@@ -214,59 +213,27 @@ spec:
               value: {{ toJson . | quote }}
             {{- end }}
             {{- end }}
-            {{- with .Values.mcp.allowedHosts }}
-            - name: MCP_ALLOWED_HOSTS
-              value: {{ join "," . | quote }}
             {{- end }}
-            {{- with .Values.mcp.allowedOrigins }}
-            - name: MCP_ALLOWED_ORIGINS
-              value: {{ join "," . | quote }}
+            {{- with include "helm-mcp-lib.mcp.env" . }}
+            {{- . | nindent 12 }}
             {{- end }}
-            {{- with .Values.observability.otel }}
-            {{- if .endpoint }}
-            - name: K8S_POD_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.name
-            - name: K8S_NAMESPACE
+            {{- $observabilityValues := deepCopy .Values }}
+            {{- with $observabilityValues.observability.otel.endpoint }}
+            {{- if not (contains "://" .) }}
+            {{- $_ := set $observabilityValues.observability.otel "endpoint" (printf "http://%s" .) }}
+            {{- end }}
+            {{- end }}
+            {{- if not $observabilityValues.observability.otel.endpoint }}
+            - name: POD_NAMESPACE
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.namespace
-            - name: K8S_NODE_NAME
+            - name: POD_NAME
               valueFrom:
                 fieldRef:
-                  fieldPath: spec.nodeName
-            - name: OTEL_EXPORTER_OTLP_ENDPOINT
-              value: {{ .endpoint | quote }}
-            - name: OTEL_EXPORTER_OTLP_PROTOCOL
-              value: {{ .protocol | default "grpc" | quote }}
-            {{- with .headers }}
-            - name: OTEL_EXPORTER_OTLP_HEADERS
-              value: {{ . | quote }}
+                  fieldPath: metadata.name
             {{- end }}
-            {{- with .sampler }}
-            - name: OTEL_TRACES_SAMPLER
-              value: {{ . | quote }}
-            {{- end }}
-            {{- with .samplerArg }}
-            - name: OTEL_TRACES_SAMPLER_ARG
-              value: {{ . | quote }}
-            {{- end }}
-            - name: OTEL_RESOURCE_ATTRIBUTES
-              value: "k8s.namespace.name=$(K8S_NAMESPACE),k8s.pod.name=$(K8S_POD_NAME),k8s.node.name=$(K8S_NODE_NAME){{- with .resourceAttributes }},{{ . }}{{- end }}"
-            {{- end }}
-            {{- end }}
-            {{- if .Values.observability.metrics.enabled }}
-            - name: OTEL_METRICS_EXPORTER
-              value: prometheus
-            - name: OTEL_EXPORTER_PROMETHEUS_HOST
-              value: "0.0.0.0"
-            - name: OTEL_EXPORTER_PROMETHEUS_PORT
-              value: {{ .Values.observability.metrics.port | quote }}
-            {{- else }}
-            - name: OTEL_METRICS_EXPORTER
-              value: none
-            {{- end }}
+            {{- include "helm-mcp-lib.observability.env" (dict "Values" $observabilityValues) | nindent 12 }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -305,10 +272,18 @@ spec:
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           {{- $oauth := dict }}
-          {{- if .Values.oauth.enabled }}{{ $oauth = include "workspace-manager.oauth" . | fromJson }}{{ end }}
+          {{- if and .Values.oauth.enabled (not (include "workspace-manager.sharedOAuth" .)) }}{{ $oauth = include "workspace-manager.oauth" . | fromJson }}{{ end }}
           {{- $registration := dict }}
           {{- if $oauth.authorizationServer }}{{ $registration = .Values.oauth.authorizationServer.dynamicClientRegistration.initialAccessToken.secretKeyRef }}{{ end }}
           volumeMounts:
+            {{- if include "workspace-manager.sharedOAuth" . }}
+            {{- include "helm-mcp-lib.oauth.volumeMounts" . | nindent 12 }}
+            {{- end }}
+            {{- if $legacyKey }}
+            - name: oauth-encryption
+              mountPath: /etc/workspace-manager/oauth-encryption
+              readOnly: true
+            {{- end }}
             - name: tmp
               mountPath: /tmp
             - name: sync-job
@@ -340,15 +315,28 @@ spec:
               readOnly: true
             {{- end }}
       volumes:
+        {{- if include "workspace-manager.sharedOAuth" . }}
+        {{- include "helm-mcp-lib.oauth.volumes" . | nindent 8 }}
+        {{- end }}
+        {{- if $legacyKey }}
+        {{- $key := include "helm-mcp-lib.oauth.encryptionKeyRef" . | fromJson }}
+        - name: oauth-encryption
+          secret:
+            secretName: {{ $key.name }}
+            defaultMode: 0440
+            items:
+              - key: {{ $key.key }}
+                path: key
+        {{- end }}
         - name: tmp
           emptyDir: {}
         - name: sync-job
           configMap:
-            name: {{ include "workspace-manager.fullname" . }}-sync-job
+            name: {{ include "helm-mcp-lib.fullname" . }}-sync-job
         {{- if .Values.providers }}
         - name: providers
           configMap:
-            name: {{ include "workspace-manager.fullname" . }}-providers
+            name: {{ include "helm-mcp-lib.fullname" . }}-providers
         {{- end }}
         {{- with $oauth.upstreamCA }}
         - name: idp-ca
@@ -411,7 +399,7 @@ spec:
           whenUnsatisfiable: {{ $.Values.spread.whenUnsatisfiable }}
           labelSelector:
             matchLabels:
-              {{- include "workspace-manager.selectorLabels" $ | nindent 14 }}
+              {{- include "helm-mcp-lib.selectorLabels" $ | nindent 14 }}
           {{- /* A rollout spreads the new ReplicaSet against itself, not against the pods it replaces. */}}
           matchLabelKeys:
             - pod-template-hash

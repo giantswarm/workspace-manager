@@ -30,10 +30,7 @@ tests:
           content: --storage-class=efs-rwx
       - contains:
           path: spec.template.spec.containers[0].args
-          content: --muster-provider=github
-      - contains:
-          path: spec.template.spec.containers[0].args
-          content: --muster-server=workspace-manager
+          content: --muster-provider-apps=github
       - contains:
           path: spec.template.spec.containers[0].args
           content: --grant-signing-key=workspace-manager-keys/grant
@@ -102,16 +99,6 @@ tests:
       - notMatchRegex:
           path: spec.template.spec.containers[0].args[*]
           pattern: "--signin|--token-exchange"
-
-  - it: pins the registration to the GitHub instance's App
-    template: templates/mcpserver.yaml
-    asserts:
-      - equal:
-          path: spec.auth.authorizationServer.issuer
-          value: https://github.com/apps/example-agents
-      - equal:
-          path: spec.auth.forwardIdentity
-          value: true
 
   - it: refuses a grant signing key without its key
     template: templates/deployment.yaml

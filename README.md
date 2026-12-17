@@ -65,15 +65,6 @@ GitHub and GitLab work side by side for one person.
   for a Session's sandbox. Disconnecting is muster's
   (`core_auth_logout app=<instance>`).
 
-The registration's single-provider predecessor still works: pinned to one
-instance's App (`auth.authorizationServer` with `grantScope: subject` and
-`auth.forwardIdentity`, the chart's `muster.mcpServer.auth.provider`,
-`--muster-provider` and `--muster-server`), every call carries that App's token
-as its bearer, a call without one or with one the provider refuses is a `401`
-that muster answers with its sign-in link, and the Dex ID token arrives in
-`X-Muster-Id-Token`. A registration may carry both while an installation moves
-to provider Apps; an App with the pin's issuer finds the people's existing
-grants.
 
 Sign-ins earlier versions kept in the manager's namespace (a sealed Secret and
 a refresh Lease per person and provider instance) are deleted at every start,
@@ -118,9 +109,8 @@ past it is `refused`, saying so. The answer's `outcome`:
   synced, its volume is not bound, or it is being deleted; or that a
   provider did not answer within the check's bound.
 - `connect_required`: `connect` lists each provider whose App the person has
-  not granted in muster, each with `signIn` saying how (`core_auth_login
-  server=<muster-server>` for the pinned instance, whose answer is muster's
-  sign-in link). A token the provider refuses during the check asks the same.
+  not granted in muster. Each `signIn` names `core_auth_login app=<instance>`.
+  A token the provider refuses during the check asks for the same sign-in.
 
 The grant's claims are kagent's JWT admission's: `iss` the manager's base URL,
 `sub` the person's email, `aud` `--grant-audience` (`kagent`), `exp`,
@@ -551,7 +541,7 @@ volume mounted at `--volume`:
 ## Layout
 
 - `cmd/`: the CLI (`serve`, `sync`, `version`); every flag also reads an environment variable.
-- `internal/server`: the HTTP listener, the OAuth resource server, muster's App pin and the caller's identity on each request; `routes.go` is the one place every route is registered.
+- `internal/server`: the HTTP listener, the OAuth resource server, muster's provider grants and the caller's identity on each request; `routes.go` is the one place every route is registered.
 - `internal/identity`: the caller, the caller's Dex token and the provider token muster attached on the request context.
 - `api/v1alpha1`: the Workspace API; `make generate` writes its deepcopy functions and the CRD the chart ships (`helm/workspace-manager/files/crds`).
 - `internal/workspace`: the Organization check, the provider validation, the Workspace store every tool reads and writes through, the selection a workspace's sources resolve to from the providers' listings (with why each repository is in), the last sync's manifest, and the volume's CSI handle.

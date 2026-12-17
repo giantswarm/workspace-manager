@@ -27,20 +27,12 @@ func GrantHeader(app string) string { return GrantHeaderPrefix + app }
 // auth_required with each App's sign-in link.
 const StatusGrantRequired = "grant_required"
 
-// Grants are the provider instances whose App muster holds the people's grants
-// of, and this server's registration in muster.
+// Grants lists the provider instances whose App muster holds the person's grants of.
 type Grants struct {
 	// Apps are the provider instances whose App token muster attaches to
 	// every call (the registration's spec.auth.providerApps), each App named
 	// after its instance.
 	Apps []string
-	// Instance is the provider instance whose App the registration is pinned
-	// to (spec.auth.authorizationServer), Apps' single-provider predecessor;
-	// empty when pinned to none.
-	Instance string
-	// Server is this server's MCPServer name in muster, which core_auth_login
-	// takes for the pinned instance.
-	Server string
 }
 
 // Token is the person's token for instance on this call, if muster attached
@@ -65,11 +57,8 @@ func (g Grants) App(instance string) bool {
 // SignIn says how the person grants instance's App in muster, or that muster
 // holds no grant of it for this server.
 func (g Grants) SignIn(instance string) string {
-	switch {
-	case g.App(instance):
+	if g.App(instance) {
 		return fmt.Sprintf("grant the App of provider %s once in muster: core_auth_login app=%s", instance, instance)
-	case instance == g.Instance:
-		return fmt.Sprintf("grant the App of provider %s once in muster: core_auth_login server=%s", instance, g.Server)
 	}
 	return fmt.Sprintf("muster holds no grant for provider %s: the workspace-manager's registration in muster names no App of it", instance)
 }

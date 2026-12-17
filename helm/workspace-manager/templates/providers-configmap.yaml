@@ -6,10 +6,10 @@ It names Secrets, never holds their values.
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ include "workspace-manager.fullname" . }}-providers
+  name: {{ include "helm-mcp-lib.fullname" . }}-providers
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "workspace-manager.labels" . | nindent 4 }}
+    {{- include "helm-mcp-lib.labels" . | nindent 4 }}
 data:
   providers.yaml: |
     {{- dict "providers" .Values.providers | toYaml | nindent 4 }}

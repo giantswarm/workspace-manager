@@ -154,9 +154,6 @@ func guardAfterValidation(s *Server, next http.Handler) http.Handler {
 		h = s.grants.protect(h)
 	}
 	h = afterValidation(s.oauth.attachIdentity(h))
-	if s.pin != nil {
-		h = s.pin.protect(h)
-	}
 	return h
 }
 

@@ -11,3 +11,6 @@
 .DS_Store
 # pinned tool binaries (make golangci-lint)
 /.bin/
+
+# Helm downloads the pinned chart dependency from Chart.lock.
+/helm/workspace-manager/charts/helm-mcp-lib-*.tgz
