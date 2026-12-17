@@ -28,13 +28,13 @@ type Selection struct {
 
 // Cleanup is what the session directories' cleanup works from.
 type Cleanup struct {
-	// AfterSeconds is how long a directory outlives its Session's last
-	// turn; a directory whose Session kagent does not know outlives the
-	// sync that first found it as long.
+	// AfterSeconds is how long a directory whose Session kagent does not
+	// know outlives the sync that first found it.
 	AfterSeconds int64 `json:"afterSeconds"`
 	// Sessions are kagent's Sessions on the workspace's volume, by id, the
-	// complete listing: a directory whose Session the previous sync found
-	// listed and this one does not lost its Session, and goes at once.
+	// complete listing: a listed Session's directory stays, and one whose
+	// Session the previous sync found listed and this one does not lost its
+	// Session, and goes at once.
 	Sessions map[string]Session `json:"sessions,omitempty"`
 	// Deleted is a deleted workspace's cleanup: no Session starts on it any
 	// more, so a directory whose Session the listing does not name has none
@@ -44,11 +44,8 @@ type Cleanup struct {
 
 // Session is a kagent Session as the cleanup reads it.
 type Session struct {
-	Name      string    `json:"name,omitempty"`
-	Creator   string    `json:"creator,omitempty"`
-	CreatedAt time.Time `json:"createdAt,omitzero"`
-	// LastTurn is zero before the Session's first turn.
-	LastTurn time.Time `json:"lastTurn,omitzero"`
+	Name    string `json:"name,omitempty"`
+	Creator string `json:"creator,omitempty"`
 }
 
 // After is the cleanup window.

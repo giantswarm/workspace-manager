@@ -58,59 +58,49 @@ func TestTheSyncLaysOutTheSessionsDirectory(t *testing.T) {
 	require.True(t, info.IsDir())
 }
 
-func TestCleanupDeletesAnOldDirectoryAndKeepsANewer(t *testing.T) {
+func TestCleanupKeepsAListedSessionsDirectory(t *testing.T) {
 	h := newHarness(t)
-	old := h.sessionDir("old", 10)
-	newer := h.sessionDir("newer", 2048)
-	now := t2
-	res := h.run(now, &Selection{Cleanup: cleanup(map[string]Session{
-		"old":   {Name: "Review PR", Creator: "ana@example.com", LastTurn: now.Add(-window - time.Minute)},
-		"newer": {Name: "Fix the flaky test", Creator: "you@example.com", CreatedAt: now.Add(-2 * window), LastTurn: now.Add(-10 * time.Minute)},
-	})})
-
-	require.Equal(t, []string{"old"}, res.CleanedUp)
-	require.NoDirExists(t, old)
-	require.DirExists(t, newer)
-	inv := h.inventory()
-	require.Len(t, inv, 1)
-	d := inv["newer"]
+	dir := h.sessionDir("s1", 2048)
+	listed := cleanup(map[string]Session{"s1": {Name: "Fix the flaky test", Creator: "you@example.com"}})
+	res := h.run(t0, &Selection{Cleanup: listed})
+	require.Empty(t, res.CleanedUp)
+	d := h.inventory()["s1"]
 	require.True(t, d.Known)
 	require.Equal(t, "Fix the flaky test", d.Name)
 	require.Equal(t, "you@example.com", d.Creator)
-	require.Equal(t, now.Add(-10*time.Minute), *d.LastTurn)
-	require.Equal(t, now.Add(-10*time.Minute+window), d.CleanupAfter, "the window runs from the last turn")
+	require.Zero(t, d.CleanupAfter, "a listed Session's directory has no cleanup date")
 	require.Equal(t, int64(2048), d.SizeBytes)
-	require.Contains(t, h.logs.String(), "the Session's last turn is past the cleanup window")
 
-	// A turn moves the date: the directory outlives its old cleanup date.
-	later := d.CleanupAfter.Add(time.Minute)
-	h.run(later, &Selection{Cleanup: cleanup(map[string]Session{"newer": {LastTurn: later.Add(-time.Minute)}})})
-	require.DirExists(t, newer)
-	require.Equal(t, later.Add(-time.Minute+window), h.inventory()["newer"].CleanupAfter)
+	// Long past the window, kagent still lists it: it stays.
+	res = h.run(t0.Add(10*window), &Selection{Cleanup: listed})
+	require.Empty(t, res.CleanedUp)
+	require.DirExists(t, dir)
+	require.Zero(t, h.inventory()["s1"].CleanupAfter)
 }
 
-func TestCleanupCountsFromCreationBeforeTheFirstTurn(t *testing.T) {
+func TestAnUnknownDirectoryKagentListsLaterStays(t *testing.T) {
 	h := newHarness(t)
-	dir := h.sessionDir("idle", 1)
-	created := t0
-	h.run(created.Add(window-time.Second), &Selection{Cleanup: cleanup(map[string]Session{"idle": {CreatedAt: created}})})
-	require.DirExists(t, dir)
-	require.Nil(t, h.inventory()["idle"].LastTurn)
-	require.Equal(t, created.Add(window), h.inventory()["idle"].CleanupAfter)
+	dir := h.sessionDir("s1", 1)
+	h.run(t0, &Selection{Cleanup: cleanup(nil)})
+	require.Equal(t, t0.Add(window), h.inventory()["s1"].CleanupAfter)
 
-	h.run(created.Add(window), &Selection{Cleanup: cleanup(map[string]Session{"idle": {CreatedAt: created}})})
-	require.NoDirExists(t, dir)
+	res := h.run(t0.Add(window), &Selection{Cleanup: cleanup(map[string]Session{"s1": {}})})
+	require.Empty(t, res.CleanedUp)
+	require.DirExists(t, dir)
+	d := h.inventory()["s1"]
+	require.True(t, d.Known)
+	require.Zero(t, d.CleanupAfter)
+	require.Equal(t, t0, d.FirstSeen)
 }
 
 func TestCleanupDeletesTheDirectoryOfADeletedSession(t *testing.T) {
 	h := newHarness(t)
 	dir := h.sessionDir("s1", 1)
-	h.run(t0, &Selection{Cleanup: cleanup(map[string]Session{"s1": {LastTurn: t0}})})
+	h.run(t0, &Selection{Cleanup: cleanup(map[string]Session{"s1": {}})})
 	require.DirExists(t, dir)
 	require.True(t, h.inventory()["s1"].Known)
 
-	// kagent no longer lists it: deleted, its directory goes at once, long
-	// before its window.
+	// kagent no longer lists it: deleted, its directory goes at once.
 	res := h.run(t0.Add(time.Minute), &Selection{Cleanup: cleanup(nil)})
 	require.Equal(t, []string{"s1"}, res.CleanedUp)
 	require.NoDirExists(t, dir)
@@ -140,18 +130,21 @@ func TestCleanupUnknownDirectoryGoesAfterTheWindowFromFirstSight(t *testing.T) {
 func TestWithoutACleanupNothingIsDeleted(t *testing.T) {
 	h := newHarness(t)
 	dir := h.sessionDir("s1", 5)
-	h.run(t0, &Selection{Cleanup: cleanup(map[string]Session{"s1": {Name: "kept", LastTurn: t0}})})
+	stray := h.sessionDir("stray", 1)
+	h.run(t0, &Selection{Cleanup: cleanup(map[string]Session{"s1": {Name: "kept"}})})
 
 	// kagent could not be read: nothing goes, long past the window too, and
 	// what the last listing said stands.
 	res := h.run(t0.Add(10*window), &Selection{})
 	require.Empty(t, res.CleanedUp)
 	require.DirExists(t, dir)
+	require.DirExists(t, stray)
 	d := h.inventory()["s1"]
 	require.True(t, d.Known)
 	require.Equal(t, "kept", d.Name)
-	require.Equal(t, t0.Add(window), d.CleanupAfter)
+	require.Zero(t, d.CleanupAfter)
 	require.Equal(t, int64(5), d.SizeBytes)
+	require.Equal(t, t0.Add(window), h.inventory()["stray"].CleanupAfter)
 }
 
 func TestCleanupRemovesAnInterruptedDeletion(t *testing.T) {
@@ -172,7 +165,7 @@ func TestADroppedMirrorGoesWithItsLastBorrower(t *testing.T) {
 	h.borrow("s1", "acme", "beta")
 
 	// beta is dropped while s1 borrows from it: the mirror stays.
-	listed := map[string]Session{"s1": {LastTurn: t1}}
+	listed := map[string]Session{"s1": {}}
 	res := h.run(t1, &Selection{Repositories: []Repository{h.repo("acme", "alpha", t0)}, Cleanup: cleanup(listed)})
 	require.Equal(t, []string{"acme/beta"}, res.Dropped)
 	require.Empty(t, res.Deleted)
@@ -249,7 +242,7 @@ func TestADirectoryOfAnotherUidIsLeftToItsOwner(t *testing.T) {
 	owner := h.otherUID()
 	dir := h.sessionDir("s1", 64)
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, "repo", ".git"), 0o750))
-	listed := map[string]Session{"s1": {Name: "Fix it", LastTurn: t1}}
+	listed := map[string]Session{"s1": {Name: "Fix it"}}
 
 	// The Session's user alone may enter its directory.
 	lock := func() { require.NoError(t, os.Chmod(dir, 0o000)) }
@@ -338,18 +331,18 @@ func TestADirectoryTheSyncCannotMeasureDoesNotFailTheSync(t *testing.T) {
 // TestADeletedWorkspacesUnlistedDirectoryGoesAtOnce: on a deleted
 // workspace no Session starts any more, so a directory whose Session
 // kagent's listing does not name goes in the first cycle, not after the
-// window; a listed Session's directory keeps its window.
+// window; a listed Session's directory stays.
 func TestADeletedWorkspacesUnlistedDirectoryGoesAtOnce(t *testing.T) {
 	h := newHarness(t)
 	stray := h.sessionDir("stray", 1)
 	live := h.sessionDir("live", 1)
-	c := cleanup(map[string]Session{"live": {LastTurn: t0}})
+	c := cleanup(map[string]Session{"live": {}})
 	c.Deleted = true
 
 	res := h.run(t0.Add(time.Minute), &Selection{Stopped: true, Cleanup: c})
 	require.Equal(t, []string{"stray"}, res.CleanedUp)
 	require.NoDirExists(t, stray)
 	require.DirExists(t, live)
-	require.Equal(t, t0.Add(window), h.inventory()["live"].CleanupAfter)
+	require.Zero(t, h.inventory()["live"].CleanupAfter)
 	require.Contains(t, h.logs.String(), "the workspace is deleted, and kagent does not list the Session")
 }

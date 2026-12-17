@@ -10,13 +10,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/giantswarm/workspace-manager/internal/kagent"
 	apiv1 "github.com/giantswarm/workspace-manager/internal/kagent/gen/kagent/api/v1"
@@ -58,15 +56,6 @@ func (s *Server) Put(sess kagent.Session) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.sessions[sess.ID] = sess
-}
-
-// Turn moves a Session's last turn to at.
-func (s *Server) Turn(id string, at time.Time) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	sess := s.sessions[id]
-	sess.LastTurn = at
-	s.sessions[id] = sess
 }
 
 // Delete removes a Session, as kagent hides a deleted one.
@@ -128,12 +117,6 @@ func (s *Server) ListSessions(ctx context.Context, req *apiv1.ListSessionsReques
 
 func toProto(sess kagent.Session) *apiv1.Session {
 	out := &apiv1.Session{Id: sess.ID, Name: sess.Name, Creator: sess.Creator}
-	if !sess.CreatedAt.IsZero() {
-		out.CreatedAt = timestamppb.New(sess.CreatedAt)
-	}
-	if !sess.LastTurn.IsZero() {
-		out.LastTurnTime = timestamppb.New(sess.LastTurn)
-	}
 	if sess.Handle != "" {
 		out.VolumeSource = &apiv1.SessionVolumeSource{
 			Volume: &apiv1.SessionVolume{CsiDriver: sess.Driver, VolumeHandle: sess.Handle},
