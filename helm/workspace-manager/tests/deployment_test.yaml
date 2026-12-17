@@ -431,3 +431,41 @@ tests:
           content:
             name: kagent-token
           any: true
+  - it: projects the configured workspace-specific OAuth key and OIDC client
+    template: templates/deployment.yaml
+    set:
+      oauth:
+        enabled: true
+        encryptionKey:
+          secretKeyRef:
+            name: workspace-oauth-key
+        authorizationServer:
+          issuer: https://workspace.example.com
+          openIDProvider:
+            type: dex
+            issuer: https://dex.example.com
+            client:
+              id: workspace
+              secretKeyRef:
+                name: workspace-dex
+        resourceServer:
+          requireResourceAccessTokens: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OAUTH_REQUIRE_RESOURCE_ACCESS_TOKENS
+            value: "true"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OAUTH_DEX_CLIENT_ID
+            value: workspace
+      - contains:
+          path: spec.template.spec.volumes[?(@.name == "oauth")].projected.sources
+          content:
+            secret:
+              name: workspace-oauth-key
+              items:
+                - key: encryption-key
+                  path: encryption-key

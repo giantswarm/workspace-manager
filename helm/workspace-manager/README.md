@@ -11,6 +11,12 @@ Manages the Agent Platform's workspaces, the sources agent sessions work on and 
 
 * <https://github.com/giantswarm/workspace-manager>
 
+## Requirements
+
+| Repository | Name | Version |
+|------------|------|---------|
+| oci://gsoci.azurecr.io/charts/giantswarm | helm-mcp-lib | 0.12.2 |
+
 ## Values
 
 | Key | Type | Default | Description |
@@ -64,12 +70,14 @@ Manages the Agent Platform's workspaces, the sources agent sessions work on and 
 | mcp.allowedHosts | list | `[]` | Host header values the MCP endpoint accepts besides loopback (`MCP_ALLOWED_HOSTS`): the public host name, when a proxy in the same pod forwards to a loopback listener and keeps the original `Host`. With any listed, every request's `Host` must be one of them. |
 | mcp.allowedOrigins | list | `[]` | Browser origins (`scheme://host[:port]`) the MCP endpoint serves besides its own (`MCP_ALLOWED_ORIGINS`), for a web application on another origin that calls it directly. Cross-origin browser requests are refused otherwise. |
 | oauth.enabled | bool | `false` | Make workspace-manager an OAuth 2.1 resource server (mcp-oauth): the MCP endpoint requires a bearer token Dex issued, and every call carries the caller's identity and Dex token, from which the caller's Organization is checked. muster forwards the session's Dex id_token (its MCPServer registration with `auth.forwardToken`, beside the person's App tokens of `muster.mcpServer.auth.providerApps`, or in `X-Muster-Id-Token` beside the person's App token when pinned to a provider's App, `muster.mcpServer.auth.provider`); it is validated against Dex's JWKS when its issuer and audience are trusted (`resourceServer.trustedIssuers`, or the deprecated `trustedAudiences`). Off: no caller, so nothing that needs an Organization works; only for a server nothing but a trusted proxy can reach. |
+| oauth.encryptionKey | object | `{"secretKeyRef":{"key":"encryption-key","name":""}}` | This server's own encryption key. |
 | oauth.resourceServer.resource | string | `""` | The main protected resource, by its full URL (`OAUTH_RESOURCE`). Empty uses the issuer. |
 | oauth.resourceServer.authorizationServers | list | `[]` | Issuer identifiers the resource metadata advertises (`OAUTH_AUTHORIZATION_SERVERS`, RFC 9728 `authorization_servers`): this server's issuer or a trusted issuer. Empty advertises this server's issuer; required with `authorizationServer.enabled` false, since MCP clients find the authorization server here. |
 | oauth.resourceServer.trustedIssuers | list | `[]` | The issuers whose JWTs are accepted (`OAUTH_TRUSTED_ISSUERS`). A trust anchor: set it only from the release's own values or a GitOps-managed ConfigMap that only installation administrators write. Each entry: `issuer`, `jwksURI` and `audiences` (required), `subjectClaim` (`sub` or `email`), `acceptedTypHeaders`, `allowedClaims`, `allowPrivateIPJWKSHosts`, `openIDProvider` (true for the provider people sign in with, whose bearers are their ID tokens), and `certificateAuthority` with a `secretKeyRef` or `configMapKeyRef` (`name`, `key`). A Dex on a private address lists its JWKS host in `allowPrivateIPJWKSHosts`. Empty accepts Dex's ID tokens for the deprecated `oauth.trustedAudiences` (`OAUTH_TRUSTED_AUDIENCES`). |
 | oauth.resourceServer.requireResourceAccessTokens | bool | `false` | Accept only tokens whose audience names this server's resource (`OAUTH_REQUIRE_RESOURCE_ACCESS_TOKENS`), as MCP requires. Off while the platform forwards ID tokens (giantswarm/giantswarm#39102). |
 | oauth.authorizationServer.enabled | bool | `true` | Run the authorization server. Off makes workspace-manager a resource server only (`OAUTH_ENABLE_AUTHORIZATION_SERVER=false`): every token comes from `resourceServer.trustedIssuers`, and no Dex client or secret is needed. |
 | oauth.authorizationServer.issuer | string | `""` | Public base URL of this server, the issuer of its tokens, metadata and workspace grants (`OAUTH_ISSUER`; https, or http on loopback). Empty uses the deprecated `oauth.baseURL`, else `https://<fullname>.<global.domain>`. |
+| oauth.authorizationServer.openIDProvider | object | `{}` | OpenID Provider configuration from helm-mcp-lib. An empty map uses the compatibility settings below. |
 | oauth.authorizationServer.upstream.type | string | `""` | The OpenID Provider people sign in with (`OAUTH_PROVIDER`): only `dex`, since the caller's Organization is checked from Dex's ID token. Empty is `dex`. |
 | oauth.authorizationServer.upstream.issuer | string | `""` | Dex issuer URL (`OAUTH_DEX_ISSUER_URL`). Empty uses the deprecated `oauth.dex.issuerURL`, else `global.identity.issuerUrl`. |
 | oauth.authorizationServer.upstream.client.id | string | `""` | OAuth client ID at Dex (`OAUTH_DEX_CLIENT_ID`). Empty uses the deprecated `oauth.dex.clientID`, else `global.identity.clientId`. |
@@ -151,3 +159,4 @@ Manages the Agent Platform's workspaces, the sources agent sessions work on and 
 | nodeSelector | object | `{}` | Node selector. |
 | tolerations | list | `[]` | Tolerations. |
 | affinity | object | `{}` | Affinity. |
+| helm-mcp-lib | object | `{}` |  |

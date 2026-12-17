@@ -1,115 +1,101 @@
 {{- if .Values.networkPolicy.enabled }}
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: {{ include "workspace-manager.fullname" . }}
-  namespace: {{ .Release.Namespace }}
-  labels:
-    {{- include "workspace-manager.labels" . | nindent 4 }}
-spec:
-  podSelector:
-    matchLabels:
-      {{- include "workspace-manager.selectorLabels" . | nindent 6 }}
-  policyTypes:
-    - Ingress
-    - Egress
-  ingress:
-    {{- if or .Values.networkPolicy.gatewayPeers .Values.networkPolicy.ingressNamespaces .Values.grant.signingKey.name }}
-    - from:
-        {{- with .Values.networkPolicy.gatewayPeers }}
-        {{- toYaml . | nindent 8 }}
-        {{- end }}
-        {{- range .Values.networkPolicy.ingressNamespaces }}
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: {{ . }}
-        {{- end }}
-        {{- if .Values.grant.signingKey.name }}
-        # kagent's Session admission reads the grant key set.
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: {{ .Values.kagent.namespace }}
-          podSelector:
-            matchLabels:
-              app.kubernetes.io/name: kagent
-              app.kubernetes.io/component: controller
-        {{- end }}
-      ports:
-        - protocol: TCP
-          port: 8080
+{{- $ingress := include "workspace-manager.networkIngress" . | fromYamlArray -}}
+{{- $egress := include "workspace-manager.networkEgress" . | fromYamlArray -}}
+{{- $values := deepCopy .Values -}}
+{{- $_ := set $values.networkPolicy "ingress" list -}}
+{{- $context := dict "Values" $values "Release" .Release "Chart" .Chart -}}
+{{ include "helm-mcp-lib.networkPolicy" (dict "ctx" $context "ingress" $ingress "egress" $egress) }}
+{{- end }}
+
+{{- define "workspace-manager.networkIngress" }}
+{{- if or .Values.networkPolicy.gatewayPeers .Values.networkPolicy.ingressNamespaces .Values.grant.signingKey.name }}
+- from:
+    {{- with .Values.networkPolicy.gatewayPeers }}
+    {{- toYaml . | nindent 4 }}
     {{- end }}
-    {{- if and .Values.observability.metrics.enabled (or .Values.networkPolicy.metricsPeers .Values.networkPolicy.metricsNamespaces) }}
-    - from:
-        {{- with .Values.networkPolicy.metricsPeers }}
-        {{- toYaml . | nindent 8 }}
-        {{- end }}
-        {{- range .Values.networkPolicy.metricsNamespaces }}
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: {{ . }}
-        {{- end }}
-      ports:
-        - protocol: TCP
-          port: {{ .Values.observability.metrics.port }}
+    {{- range .Values.networkPolicy.ingressNamespaces }}
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: {{ . }}
     {{- end }}
-  egress:
-    # DNS
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: kube-system
-      ports:
-        - protocol: UDP
-          port: 53
-        - protocol: TCP
-          port: 53
-    {{- if .Values.networkPolicy.allowKubeAPI }}
-    - to:
-        - ipBlock:
-            cidr: 0.0.0.0/0
-      ports:
-        - protocol: TCP
-          port: 443
-        - protocol: TCP
-          port: 6443
-    {{- else if .Values.networkPolicy.allowInternet }}
-    # Dex (discovery and JWKS).
-    - to:
-        - ipBlock:
-            cidr: 0.0.0.0/0
-      ports:
-        - protocol: TCP
-          port: 443
+    {{- if .Values.grant.signingKey.name }}
+    # kagent's Session admission reads the grant key set.
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: {{ .Values.kagent.namespace }}
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: kagent
+          app.kubernetes.io/component: controller
     {{- end }}
-    {{- with include "workspace-manager.otlpEgress" . | fromYaml }}
-    # The OTLP collector.
-    - to:
-        {{- if .namespace }}
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: {{ .namespace }}
-        {{- else }}
-        - ipBlock:
-            cidr: 0.0.0.0/0
-        {{- end }}
-      ports:
-        - protocol: TCP
-          port: {{ .port }}
+  ports:
+    - protocol: TCP
+      port: 8080
+{{- end }}
+{{- if and .Values.observability.metrics.enabled (or .Values.networkPolicy.metricsPeers .Values.networkPolicy.metricsNamespaces) }}
+- from:
+    {{- with .Values.networkPolicy.metricsPeers }}
+    {{- toYaml . | nindent 4 }}
     {{- end }}
-    {{- if .Values.kagent.address }}
-    # kagent's API: every Session's last turn, for the session directories'
-    # cleanup.
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: {{ .Values.kagent.namespace }}
-      ports:
-        - protocol: TCP
-          port: {{ .Values.kagent.port }}
+    {{- range .Values.networkPolicy.metricsNamespaces }}
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: {{ . }}
     {{- end }}
-    {{- range .Values.networkPolicy.egressCIDRs }}
-    - to:
-        - ipBlock:
-            cidr: {{ . }}
+  ports:
+    - protocol: TCP
+      port: {{ .Values.observability.metrics.port }}
+{{- end }}
+{{- end }}
+
+{{- define "workspace-manager.networkEgress" }}
+{{- if .Values.networkPolicy.allowKubeAPI }}
+- to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+  ports:
+    - protocol: TCP
+      port: 443
+    - protocol: TCP
+      port: 6443
+{{- else if .Values.networkPolicy.allowInternet }}
+# Dex (discovery and JWKS).
+- to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+  ports:
+    - protocol: TCP
+      port: 443
+{{- end }}
+{{- with include "workspace-manager.otlpEgress" . | fromYaml }}
+# The OTLP collector.
+- to:
+    {{- if .namespace }}
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: {{ .namespace }}
+    {{- else }}
+    - ipBlock:
+        cidr: 0.0.0.0/0
     {{- end }}
+  ports:
+    - protocol: TCP
+      port: {{ .port }}
+{{- end }}
+{{- if .Values.kagent.address }}
+# kagent's API: every Session's last turn, for the session directories'
+# cleanup.
+- to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: {{ .Values.kagent.namespace }}
+  ports:
+    - protocol: TCP
+      port: {{ .Values.kagent.port }}
+{{- end }}
+{{- range .Values.networkPolicy.egressCIDRs }}
+- to:
+    - ipBlock:
+        cidr: {{ . }}
+{{- end }}
 {{- end }}
