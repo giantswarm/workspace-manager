@@ -29,11 +29,7 @@ muster:
     enabled: true
     auth:
       forwardToken: true
-      provider: github
-      authorizationServer:
-        issuer: https://github.com/apps/example-agents
-        clientCredentialsSecretRef:
-          name: workspace-github-oauth-client
+      providerApps: [github]
 providers:
   - name: github
     kind: github

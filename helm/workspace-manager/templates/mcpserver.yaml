@@ -1,13 +1,3 @@
-{{- with .Values.muster.mcpServer.auth.provider }}
-{{- if not $.Values.oauth.enabled }}
-{{- fail "muster.mcpServer.auth.provider pins the MCPServer to the provider's App and forwards the person's Dex ID token beside its token, which the server validates as an OAuth resource server: set oauth.enabled" }}
-{{- end }}
-{{- $names := list }}
-{{- range $.Values.providers }}{{ $names = append $names .name }}{{ end }}
-{{- if not (has . $names) }}
-{{- fail (printf "muster.mcpServer.auth.provider %q names no provider instance of providers" .) }}
-{{- end }}
-{{- end }}
 {{- with .Values.muster.mcpServer.auth.providerApps }}
 {{- if not $.Values.oauth.enabled }}
 {{- fail "muster.mcpServer.auth.providerApps has muster attach the person's App tokens beside the forwarded Dex ID token, which the server validates as an OAuth resource server: set oauth.enabled" }}
@@ -22,26 +12,9 @@
 {{- end }}
 {{- $server := .Values.muster.mcpServer -}}
 {{- $configured := $server.auth -}}
-{{- $values := deepCopy .Values -}}
 {{- $auth := dict "requiredAudiences" $configured.requiredAudiences -}}
-{{- $_ := unset $values.muster.mcpServer.auth "authorizationServer" -}}
-{{- if $configured.provider -}}
-  {{- with $configured.authorizationServer -}}
-    {{- $client := .clientCredentialsSecretRef -}}
-    {{- $_ := required "muster.mcpServer.auth.authorizationServer.issuer is required with muster.mcpServer.auth.provider" .issuer -}}
-    {{- $_ := required "muster.mcpServer.auth.authorizationServer.clientCredentialsSecretRef.name is required with muster.mcpServer.auth.provider" $client.name -}}
-    {{- $pinned := mergeOverwrite (omit . "clientCredentialsSecretRef") (dict "clientCredentialsSecretRef" (dict "name" $client.name "namespace" ($client.namespace | default $.Release.Namespace))) -}}
-    {{- range $key := list "expectedIssuer" "revocationEndpoint" "scopes" }}
-      {{- if not (get $pinned $key) }}{{- $_ := unset $pinned $key }}{{- end }}
-    {{- end }}
-    {{- $_ := set $auth "authorizationServer" $pinned -}}
-    {{- $_ := set $auth "forwardIdentity" true -}}
-  {{- else -}}
-    {{- $_ := set $values.oauth "enabled" false -}}
-  {{- end -}}
-{{- else if $configured.providerApps -}}
+{{- if $configured.providerApps -}}
   {{- $_ := set $auth "forwardToken" true -}}
 {{- end -}}
 {{- $labels := mergeOverwrite (dict "muster.giantswarm.io/type" "workspace-manager" "agent-platform.giantswarm.io/tool-group" "agent-platform") $server.labels -}}
-{{- $context := dict "Values" $values "Release" .Release "Chart" .Chart -}}
-{{ include "helm-mcp-lib.musterMCPServer" (dict "ctx" $context "auth" $auth "labels" $labels) }}
+{{ include "helm-mcp-lib.musterMCPServer" (dict "ctx" . "auth" $auth "labels" $labels) }}
