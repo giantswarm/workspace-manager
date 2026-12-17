@@ -34,7 +34,7 @@ func newSyncCmd() *cobra.Command {
 		Short: "Mirror a workspace's repositories onto its volume (the sync Job)",
 		Long: `Run one sync of a workspace's volume, as the Job the controller starts per
 cycle: clean up the session directories under sessions/ from the selection's
-cleanup (each Session's last turn as kagent lists it), clone the repositories
+cleanup (the Sessions kagent lists), clone the repositories
 added to the selection as bare mirrors under mirrors/<owner>/<name>.git, fetch
 those pushed to since the last sync, leave the others untouched, mark the
 mirrors of repositories that left the selection and delete the marked ones

@@ -70,12 +70,11 @@ func (p *sessionsPass) leftTo(o Owner, mine bool) {
 
 // cleanSessions applies the cleanup to the session directories this sync
 // can look after: every one, or with ownerOnly those owned by the uid it runs
-// as. A directory goes once its cleanup date has passed: the window after
-// its Session's last turn (its creation before the first turn), or after the
-// sync that first found it for a Session kagent does not know; and at once
-// when kagent lists the workspace's Sessions and no longer lists one it
-// listed at the previous sync, or, on a deleted workspace, does not list its
-// Session. Without a cleanup every directory stays. A
+// as. A directory stays as long as kagent lists its Session, and goes at
+// once when kagent no longer lists a Session it listed at the previous sync.
+// A directory whose Session kagent does not know goes the window after the
+// sync that first found it, or at once on a deleted workspace. Without a
+// cleanup every directory stays. A
 // directory an owner's container of the Job reported on is taken as
 // reported. One the sync can neither measure nor delete stays with the size
 // the previous sync measured and, unless another uid owns it (the next
@@ -150,7 +149,7 @@ func (s *Syncer) cleanSessions(c *Cleanup, prev *Manifest, now time.Time, ownerO
 				dir.Error = fmt.Sprintf("move aside for deletion: %v", err)
 			} else {
 				p.deleted = append(p.deleted, name)
-				s.log().Info("session directory deleted", "session", name, "reason", reason, "lastTurn", dir.LastTurn, "cleanupAfter", dir.CleanupAfter)
+				s.log().Info("session directory deleted", "session", name, "reason", reason, "cleanupAfter", dir.CleanupAfter)
 				if err := os.RemoveAll(aside); err != nil {
 					s.log().Warn("deleted session directory not removed; the next sync removes it", "path", aside, "owner", owner.String(), "error", err)
 				}
@@ -257,28 +256,19 @@ func inventory(name string, c *Cleanup, before map[string]SessionDirectory, now 
 		// No listing this cycle: what the previous sync knew stands, and
 		// nothing goes.
 		if seen {
-			dir.Name, dir.Creator, dir.LastTurn, dir.Known, dir.CleanupAfter = prev.Name, prev.Creator, prev.LastTurn, prev.Known, prev.CleanupAfter
+			dir.Name, dir.Creator, dir.Known = prev.Name, prev.Creator, prev.Known
+			if !prev.Known {
+				dir.CleanupAfter = prev.CleanupAfter
+			}
 		}
 		return dir, ""
 	}
 	if sess, ok := c.Sessions[name]; ok {
 		dir.Name, dir.Creator, dir.Known = sess.Name, sess.Creator, true
-		from := sess.CreatedAt
-		if !sess.LastTurn.IsZero() {
-			last := sess.LastTurn.UTC()
-			dir.LastTurn, from = &last, last
-		}
-		if from.IsZero() {
-			from = dir.FirstSeen
-		}
-		dir.CleanupAfter = from.Add(c.After()).UTC()
-		if !now.Before(dir.CleanupAfter) {
-			return dir, "the Session's last turn is past the cleanup window"
-		}
 		return dir, ""
 	}
 	if seen && prev.Known {
-		dir.Name, dir.Creator, dir.LastTurn = prev.Name, prev.Creator, prev.LastTurn
+		dir.Name, dir.Creator = prev.Name, prev.Creator
 		dir.CleanupAfter = now
 		return dir, "kagent no longer lists the Session: it was deleted"
 	}

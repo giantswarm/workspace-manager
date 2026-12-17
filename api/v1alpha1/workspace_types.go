@@ -320,10 +320,6 @@ type SessionDirectory struct {
 	// Creator is the person who created the Session.
 	// +optional
 	Creator string `json:"creator,omitempty"`
-	// LastTurn is the Session's last turn in kagent; absent before its first
-	// turn and for a Session kagent does not know.
-	// +optional
-	LastTurn *metav1.Time `json:"lastTurn,omitempty"`
 	// Unknown is true for a directory whose Session kagent does not list:
 	// it goes after the cleanup window from when a sync first found it.
 	// +optional
@@ -331,9 +327,11 @@ type SessionDirectory struct {
 	// Size measured at the last sync.
 	// +optional
 	Size *resource.Quantity `json:"size,omitempty"`
-	// CleanupAfter is when the directory is deleted: the cleanup window (14
-	// days by default) after its Session's last turn. A Session deleted in
-	// kagent loses its directory at once, within the manager's session poll.
+	// CleanupAfter is when a directory whose Session kagent does not list is
+	// deleted: the cleanup window (14 days by default) after a sync first
+	// found it. A listed Session's directory has none: it stays while kagent
+	// lists the Session, and goes at once, within the manager's session poll,
+	// once the Session is deleted in kagent.
 	// +optional
 	CleanupAfter *metav1.Time `json:"cleanupAfter,omitempty"`
 	// Error is why the last sync could neither measure nor delete the

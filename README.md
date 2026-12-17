@@ -179,7 +179,7 @@ spec:
 The status carries the conditions, the last sync's time and result, the
 resolved repositories, the needed and the provisioned size, the volume (claim,
 CSI driver and handle), the manifest's ConfigMap, the session directories
-(Session id, name, creator and last turn, size, cleanup date) and the
+(Session id, name, creator, size, cleanup date) and the
 observed generation.
 
 **Validation.** The CRD's schema and CEL rules refuse what needs no context:
@@ -222,7 +222,7 @@ get_workspace" (nothing is written).
 | Tool | Input | Result |
 |---|---|---|
 | `list_workspaces` | `organization` (optional, a member's) | `workspaces`: each workspace's view (below); `organizations`: every Organization the caller is a member of, sorted, with or without a workspace and whatever the filter, where the caller may create one |
-| `get_workspace` | `workspace` | `workspace` (the view); `mirrors`: the last sync's repositories (`provider`, `repository`, `defaultBranch`, `head`, `pushedAt`, measured `sizeBytes`, `droppedAt`); `storage` (`mirrorsBytes`, `sessionsBytes`, `neededSize`, `volumeSize`); `sessionDirectories` (`session`, `name`, `creator`, `lastTurn`, `unknown`, `sizeBytes`, `cleanupAfter`) |
+| `get_workspace` | `workspace` | `workspace` (the view); `mirrors`: the last sync's repositories (`provider`, `repository`, `defaultBranch`, `head`, `pushedAt`, measured `sizeBytes`, `droppedAt`); `storage` (`mirrorsBytes`, `sessionsBytes`, `neededSize`, `volumeSize`); `sessionDirectories` (`session`, `name`, `creator`, `unknown`, `sizeBytes`, `cleanupAfter`) |
 | `create_workspace` | `name`, `organization`, `sources`, `sizing` (`headroom`, `minimum` as quantities) | the view |
 | `update_workspace` | `name`, `sources` (replaced), `sizing` (replaced when given, kept otherwise; `sizing: {}` clears it), `etag` (optional: refused when the workspace's spec changed since; a status update does not count), `resourceVersion` (optional, replaced by `etag` and to be removed: refused when the workspace changed since; ignored when `etag` is given) | the view |
 | `delete_workspace` | `workspace` | `workspace`, `sessions`: the Sessions with a directory on the volume; `alreadyDeleting` when the workspace was being deleted, which runs its deletion cycle now |
@@ -346,8 +346,8 @@ again after `--sync-cycle`; a request or a change starts one sooner.
 ## Session directories: cleanup and inventory
 
 Every Session on a workspace works in its own directory, `sessions/<session
-id>/`, on the workspace's volume. The sync Job cleans them up, from kagent's
-record of each Session's last turn:
+id>/`, on the workspace's volume. The sync Job cleans them up, from the
+Sessions kagent lists:
 
 - **kagent's Sessions.** Each cycle, the controller lists every creator's
   Sessions from kagent's API (`SessionService/ListSessions` with
@@ -357,12 +357,11 @@ record of each Session's last turn:
   volume is this workspace's (by CSI driver and handle) and hands them, with
   the window `--sessions-cleanup-after` (the chart's
   `sessions.cleanupAfter`, 336h), to the Job in its selection.
-- **The window.** A directory is deleted once its Session's last turn
-  (`last_turn_time`; its creation before the first turn) is older than the
-  window; every turn moves the date. A Session kagent listed at the previous
-  sync and no longer lists was deleted: its directory goes at once. A
-  directory whose Session kagent does not know goes the window after the
-  sync that first found it. A directory is renamed aside before it is
+- **What goes when.** A directory stays as long as kagent lists its
+  Session, however long ago its last turn was. A Session kagent listed at
+  the previous sync and no longer lists was deleted: its directory goes at
+  once. A directory whose Session kagent does not know goes the window after
+  the sync that first found it. A directory is renamed aside before it is
   removed, so no half-removed tree is ever seen as a Session's.
 - **A deleted Session.** Between cycles, every `--sessions-poll` (the
   chart's `sessions.poll`, 30s) the controller lists kagent's Sessions once
@@ -374,14 +373,15 @@ record of each Session's last turn:
   dropped mirror they were the last to borrow from. Every sync cycle still
   cleans up everything else, and catches a directory this missed (kagent
   unreachable, the Job failed, the manager restarted).
-- **The cleanup date.** A live workspace's directory goes at its own
-  cleanup date (`status.sessions[].cleanupAfter`), never waiting for a
-  sync: the controller wakes at the earliest date and starts a cleanup-only
-  Job (trigger `cleanup`, the result `Succeeded` with what it removed,
-  `NoChange` when nothing), which lists kagent's
-  Sessions anew, fetches no mirror and deletes the directories past their
-  window. A directory that Job leaves behind (its Session took a turn,
-  which moves the date) is not looked after again before `--sync-cycle`.
+- **The cleanup date.** A live workspace's directory whose Session kagent
+  does not know goes at its own cleanup date
+  (`status.sessions[].cleanupAfter`; a listed Session's directory has
+  none), never waiting for a sync: the controller wakes at the earliest
+  date and starts a cleanup-only Job (trigger `cleanup`, the result
+  `Succeeded` with what it removed, `NoChange` when nothing), which lists
+  kagent's Sessions anew, fetches no mirror and deletes the directories
+  past their window. A directory that Job leaves behind (kagent now lists
+  its Session) is not looked after again before `--sync-cycle`.
 - **Fails safe.** Without kagent, while kagent's listing fails (an
   incomplete listing is a failure) or while the volume's CSI handle is not
   known, no directory is deleted; the Job only measures them. The condition
@@ -412,14 +412,16 @@ record of each Session's last turn:
   its borrowers (`borrowedBy`). A directory the sync cannot read counts as
   a borrower of every mirror.
 - **Inventory.** The manifest records each directory left (`sessions`: its
-  Session's id, name, creator and last turn, the size measured by this sync,
-  the cleanup date), and the status lists them (`status.sessions`), which
+  Session's id, name and creator, the size measured by this sync, the
+  cleanup date of a directory whose Session kagent does not know), and the
+  status lists them (`status.sessions`), which
   `get_workspace` shows and the volume's sizing counts.
 - **A deleted workspace.** The Workspace carries the finalizer
   `workspace-manager.giantswarm.io/volume`. Once deleted, its sync stops and
   no Session starts on it; its cycles (trigger `deletion`) only clean up the
   session directories — a directory whose Session kagent's listing does
-  not name goes in the first one, a listed Session's after its window — at
+  not name goes in the first one, a listed Session's once kagent no longer
+  lists it — at
   the earliest cleanup date or a day after the last cycle, whichever comes
   first, or at once for a `sync_workspace` request, a
   second `delete_workspace` or, within `--sessions-poll`, a Session deleted
