@@ -1,51 +1,14 @@
-// Package kube builds the Kubernetes clients workspace-manager works with:
-// its own ServiceAccount's. The manager checks the caller's Organization from
-// the forwarded identity and then writes the workspace objects, the volume and
-// the jobs itself, so its RBAC, not the caller's, bounds what it can touch.
 package kube
 
 import (
 	"context"
 	"fmt"
 	"log/slog"
-	"net/http"
-	"os"
 	"time"
 
-	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
-
-	"k8s.io/client-go/discovery"
-	"k8s.io/client-go/dynamic"
-	"k8s.io/client-go/kubernetes"
-	"k8s.io/client-go/rest"
-	"k8s.io/client-go/tools/clientcmd"
+	"github.com/giantswarm/mcp-toolkit/k8s"
 	"k8s.io/client-go/util/flowcontrol"
 )
-
-// Client is what the tools need from Kubernetes: the dynamic client for the
-// custom resources, the typed client for the core ones and discovery for the
-// served API versions.
-type Client interface {
-	Dynamic() dynamic.Interface
-	Typed() kubernetes.Interface
-	Discovery() discovery.DiscoveryInterface
-}
-
-// Clients is the concrete client set built from a rest.Config.
-type Clients struct {
-	dynamic   dynamic.Interface
-	typed     kubernetes.Interface
-	discovery discovery.DiscoveryInterface
-}
-
-// Dynamic implements Client.
-func (c *Clients) Dynamic() dynamic.Interface { return c.dynamic }
-
-// Typed implements Client.
-func (c *Clients) Typed() kubernetes.Interface { return c.typed }
-
-// Discovery implements Client.
-func (c *Clients) Discovery() discovery.DiscoveryInterface { return c.discovery }
 
 // Config selects how to reach the API server.
 type Config struct {
@@ -77,17 +40,17 @@ const (
 )
 
 // New builds the clients.
-func New(cfg Config) (*Clients, error) {
+func New(cfg Config) (*k8s.Clients, error) {
 	if cfg.QPS < 0 || cfg.Burst < 0 {
 		return nil, fmt.Errorf("kubernetes client budget: QPS and burst must not be negative, got %g and %d", cfg.QPS, cfg.Burst)
 	}
-	restCfg, err := restConfig(cfg)
+	restCfg, err := k8s.LoadRESTConfig(k8s.RESTConfigOptions{KubeconfigPath: cfg.Kubeconfig, ContextName: cfg.Context, InCluster: cfg.InCluster})
 	if err != nil {
 		return nil, err
 	}
 	restCfg.UserAgent = "workspace-manager"
 	restCfg.RateLimiter = newRateLimiter(cfg)
-	return fromRESTConfig(restCfg)
+	return k8s.NewClients(restCfg)
 }
 
 // throttledAfter is the wait for the budget worth a log line: client-go's own
@@ -124,50 +87,4 @@ func (l *loggedLimiter) Wait(ctx context.Context) error {
 		l.log.DebugContext(ctx, "kubernetes request waited for the client's budget", "waited", waited, "qps", l.QPS())
 	}
 	return err
-}
-
-func fromRESTConfig(restCfg *rest.Config) (*Clients, error) {
-	restCfg = rest.CopyConfig(restCfg)
-	restCfg.Wrap(func(transport http.RoundTripper) http.RoundTripper { return otelhttp.NewTransport(transport) })
-	dyn, err := dynamic.NewForConfig(restCfg)
-	if err != nil {
-		return nil, fmt.Errorf("dynamic client: %w", err)
-	}
-	disc, err := discovery.NewDiscoveryClientForConfig(restCfg)
-	if err != nil {
-		return nil, fmt.Errorf("discovery client: %w", err)
-	}
-	cs, err := kubernetes.NewForConfig(restCfg)
-	if err != nil {
-		return nil, fmt.Errorf("clientset: %w", err)
-	}
-	return &Clients{dynamic: dyn, typed: cs, discovery: disc}, nil
-}
-
-func restConfig(cfg Config) (*rest.Config, error) {
-	if cfg.InCluster {
-		c, err := rest.InClusterConfig()
-		if err != nil {
-			return nil, fmt.Errorf("in-cluster config: %w", err)
-		}
-		return c, nil
-	}
-	rules := clientcmd.NewDefaultClientConfigLoadingRules()
-	if cfg.Kubeconfig != "" {
-		rules.ExplicitPath = cfg.Kubeconfig
-	}
-	overrides := &clientcmd.ConfigOverrides{}
-	if cfg.Context != "" {
-		overrides.CurrentContext = cfg.Context
-	}
-	c, err := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(rules, overrides).ClientConfig()
-	if err == nil {
-		return c, nil
-	}
-	if os.Getenv("KUBERNETES_SERVICE_HOST") != "" {
-		if ic, icErr := rest.InClusterConfig(); icErr == nil {
-			return ic, nil
-		}
-	}
-	return nil, fmt.Errorf("kubeconfig: %w", err)
 }
