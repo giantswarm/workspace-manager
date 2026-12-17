@@ -111,11 +111,6 @@ spec:
             {{- /* The person's provider tokens: muster's grants of these instances' Apps. */}}
             - --muster-provider-apps={{ join "," . }}
             {{- end }}
-            {{- with .Values.muster.mcpServer.auth.provider }}
-            {{- /* The person's provider token: muster's grant of this instance's App. */}}
-            - --muster-provider={{ . }}
-            - --muster-server={{ $.Values.muster.mcpServer.name }}
-            {{- end }}
             {{- with .Values.grant.signingKey.name }}
             {{- /* The workspace grant's signing key, read at start. */}}
             - --grant-signing-key={{ . }}/{{ required "grant.signingKey.key is required with grant.signingKey.name" $.Values.grant.signingKey.key }}
