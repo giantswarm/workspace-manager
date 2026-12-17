@@ -6,17 +6,18 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/giantswarm/workspace-manager/internal/identity"
+	"github.com/giantswarm/mcp-oauth/handler"
+	oauthproviders "github.com/giantswarm/mcp-oauth/providers"
 )
 
 func caller(groups ...string) context.Context {
-	return identity.ContextWith(context.Background(), &identity.Identity{Subject: "s", Email: "jane@example.com", EmailVerified: true, Groups: groups})
+	return handler.ContextWithUserInfo(context.Background(), &oauthproviders.UserInfo{Issuer: "https://dex.example.test", ID: "s", Email: "jane@example.com", EmailVerified: true, Groups: groups})
 }
 
 // mailer is a caller without groups, as an identity provider that sends no
 // groups claim (Google) forwards one.
 func mailer(email string, verified bool) context.Context {
-	return identity.ContextWith(context.Background(), &identity.Identity{Subject: "s", Email: email, EmailVerified: verified})
+	return handler.ContextWithUserInfo(context.Background(), &oauthproviders.UserInfo{Issuer: "https://dex.example.test", ID: "s", Email: email, EmailVerified: verified})
 }
 
 func TestParseOrganizations(t *testing.T) {
@@ -60,7 +61,7 @@ func TestCheck(t *testing.T) {
 
 	err := orgs.Check(caller("umbrella-devs"), "acme")
 	require.ErrorIs(t, err, ErrForbidden)
-	require.ErrorContains(t, err, `jane@example.com is not a member of Organization "acme"`)
+	require.ErrorContains(t, err, `caller is not a member of Organization "acme"`)
 
 	require.ErrorIs(t, orgs.Check(caller("acme-devs"), "nobody"), ErrForbidden, "an Organization without members has none")
 	require.ErrorIs(t, orgs.Check(caller("acme-devs"), "unknown"), ErrForbidden)

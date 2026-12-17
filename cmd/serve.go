@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -27,9 +28,13 @@ import (
 
 	"github.com/giantswarm/mcp-toolkit/k8s"
 
+	"github.com/giantswarm/mcp-oauth/oauthconfig"
+	urlelicitationmcpgo "github.com/giantswarm/mcp-toolkit/urlelicitation/mcpgo"
+
 	"github.com/giantswarm/workspace-manager/internal/api"
 	"github.com/giantswarm/workspace-manager/internal/authorize"
 	"github.com/giantswarm/workspace-manager/internal/controller"
+	"github.com/giantswarm/workspace-manager/internal/forgeauth"
 	"github.com/giantswarm/workspace-manager/internal/grant"
 	"github.com/giantswarm/workspace-manager/internal/kagent"
 	"github.com/giantswarm/workspace-manager/internal/kube"
@@ -95,15 +100,18 @@ type serveOptions struct {
 
 	providersConfig string
 
-	managerNamespace    string
-	musterProviderApps  string
-	grantSigningKey     string
-	grantTTL            time.Duration
-	grantAudience       string
-	grantBroker         string
-	grantAgentNamespace string
-	checkTimeout        time.Duration
-	refreshAfter        time.Duration
+	managerNamespace            string
+	musterProviderApps          string
+	githubOAuthProvider         string
+	githubOAuthClientID         string
+	githubOAuthClientSecretFile string
+	grantSigningKey             string
+	grantTTL                    time.Duration
+	grantAudience               string
+	grantBroker                 string
+	grantAgentNamespace         string
+	checkTimeout                time.Duration
+	refreshAfter                time.Duration
 
 	oauthEnabled                  bool
 	oauthBaseURL                  string
@@ -157,6 +165,10 @@ environment variable named next to it; flags win over the environment.`,
 	f.StringVar(&o.providersConfig, "providers-config", envOr("WORKSPACE_MANAGER_PROVIDERS_CONFIG", ""), "Provider instances file (YAML, the chart's `providers`); empty configures none (WORKSPACE_MANAGER_PROVIDERS_CONFIG)")
 	f.StringVar(&o.managerNamespace, "manager-namespace", envOr("POD_NAMESPACE", ""), "The manager's own namespace, where the provider Secrets and the grant's signing key live; the provider sign-ins earlier versions kept there are deleted at start (POD_NAMESPACE)")
 	f.StringVar(&o.musterProviderApps, "muster-provider-apps", envOr("WORKSPACE_MANAGER_MUSTER_PROVIDER_APPS", ""), "Comma-separated provider instances whose App muster keeps (aggregator.providerApps, each App named after its instance) and this server's MCPServer names in auth.providerApps: muster attaches the person's token of each App they granted in "+muster.GrantHeaderPrefix+"<instance>, verified with the provider, and answers a tool result naming an App not granted with its sign-in link. Needs --enable-oauth (WORKSPACE_MANAGER_MUSTER_PROVIDER_APPS)")
+
+	f.StringVar(&o.githubOAuthProvider, "github-oauth-provider", envOr("WORKSPACE_MANAGER_GITHUB_OAUTH_PROVIDER", ""), "GitHub.com provider instance to connect with workspace-manager's own GitHub App")
+	f.StringVar(&o.githubOAuthClientID, "github-oauth-client-id", envOr("WORKSPACE_MANAGER_GITHUB_OAUTH_CLIENT_ID", ""), "Client ID of workspace-manager's GitHub App")
+	f.StringVar(&o.githubOAuthClientSecretFile, "github-oauth-client-secret-file", envOr("WORKSPACE_MANAGER_GITHUB_OAUTH_CLIENT_SECRET_FILE", ""), "File containing workspace-manager's GitHub App client secret")
 	f.StringVar(&o.grantSigningKey, "grant-signing-key", envOr("WORKSPACE_MANAGER_GRANT_SIGNING_KEY", ""), "The key the workspace grant a Session carries is signed with, as `<secret>/<key>` of a Secret in the manager's namespace: a PEM private key, EC P-256 or P-384 or RSA of at least 2048 bits. Every other entry of the Secret holding such a key is published beside it at "+grant.JWKSPath+", so a key rotates by adding the next one, switching to it and removing the old one. Empty serves no authorize_workspace. Needs providers, OAuth and --manager-namespace (WORKSPACE_MANAGER_GRANT_SIGNING_KEY)")
 	f.DurationVar(&o.grantTTL, "grant-ttl", envDuration("WORKSPACE_MANAGER_GRANT_TTL", grant.DefaultTTL), "How long a workspace grant is valid, a Go duration (WORKSPACE_MANAGER_GRANT_TTL)")
 	f.StringVar(&o.grantAudience, "grant-audience", envOr("WORKSPACE_MANAGER_GRANT_AUDIENCE", "kagent"), "The workspace grant's audience: the one kagent's Session admission requires (WORKSPACE_MANAGER_GRANT_AUDIENCE)")
@@ -303,6 +315,11 @@ func runServe(ctx context.Context, o *serveOptions) error {
 		return err
 	}
 	apiCfg.Grants, srvCfg.Grants = grants, apps
+	github, elicitor, err := githubAuthorization(o, providers)
+	if err != nil {
+		return err
+	}
+	apiCfg.GitHub, apiCfg.Elicitor, srvCfg.GitHub = github, elicitor, github
 	if apps != nil && srvCfg.OAuth == nil {
 		return fmt.Errorf("--muster-provider-apps needs --enable-oauth, which validates the forwarded Dex ID token")
 	}
@@ -310,7 +327,7 @@ func runServe(ctx context.Context, o *serveOptions) error {
 		if len(providers) == 0 || srvCfg.OAuth == nil || o.managerNamespace == "" {
 			return fmt.Errorf("--grant-signing-key needs providers, --enable-oauth and --manager-namespace")
 		}
-		if apiCfg.Authorizer, srvCfg.JWKS, err = workspaceGrants(ctx, o, issuer, grants, clients, orgs, providers, log); err != nil {
+		if apiCfg.Authorizer, srvCfg.JWKS, err = workspaceGrants(ctx, o, issuer, grants, clients, orgs, providers, log, github); err != nil {
 			return err
 		}
 	}
@@ -428,7 +445,7 @@ func (o *serveOptions) controllerConfig() (controller.Config, error) {
 // issued by this server's public URL, issuer. The signing key is read now, so a missing or
 // unusable key fails the start instead of the first grant.
 func workspaceGrants(ctx context.Context, o *serveOptions, issuer string, grants muster.Grants, clients *k8s.Clients, orgs workspace.Organizations,
-	providers []provider.Instance, log *slog.Logger,
+	providers []provider.Instance, log *slog.Logger, github *forgeauth.GitHub,
 ) (*authorize.Authorizer, http.Handler, error) {
 	name, key, ok := strings.Cut(o.grantSigningKey, "/")
 	if !ok || name == "" || key == "" {
@@ -452,6 +469,7 @@ func workspaceGrants(ctx context.Context, o *serveOptions, issuer string, grants
 		Namespace:      o.namespace,
 		Instances:      providers,
 		Grants:         grants,
+		GitHub:         github,
 		Signer:         &grant.Signer{Keys: keys, Issuer: issuer, Audience: o.grantAudience, TTL: o.grantTTL},
 		Broker:         o.grantBroker,
 		AgentNamespace: o.grantAgentNamespace,
@@ -562,4 +580,31 @@ func envFloat(key string, def float64) float64 {
 		return def
 	}
 	return f
+}
+
+func githubAuthorization(o *serveOptions, instances []provider.Instance) (*forgeauth.GitHub, *api.URLElicitor, error) {
+	if o.githubOAuthProvider == "" && o.githubOAuthClientID == "" && o.githubOAuthClientSecretFile == "" {
+		return nil, nil, nil
+	}
+	if !o.oauthEnabled || o.githubOAuthProvider == "" || o.githubOAuthClientID == "" || o.githubOAuthClientSecretFile == "" {
+		return nil, nil, errors.New("GitHub authorization needs OAuth, a provider instance, client ID and client secret file")
+	}
+	index := slices.IndexFunc(instances, func(instance provider.Instance) bool { return instance.Name == o.githubOAuthProvider })
+	if index < 0 {
+		return nil, nil, fmt.Errorf("unknown GitHub OAuth provider instance %q", o.githubOAuthProvider)
+	}
+	if !kinds.SupportsPublicGitHubOAuth(instances[index]) {
+		return nil, nil, errors.New("workspace-manager's GitHub App requires the public GitHub.com endpoints")
+	}
+	sealer, err := oauthconfig.NewRequestStateSealerFromEnv()
+	if err != nil {
+		return nil, nil, err
+	}
+	elicitor, err := urlelicitationmcpgo.New(sealer)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &forgeauth.GitHub{
+		Instance: o.githubOAuthProvider, ClientID: o.githubOAuthClientID, ClientSecretFile: o.githubOAuthClientSecretFile,
+	}, elicitor, nil
 }

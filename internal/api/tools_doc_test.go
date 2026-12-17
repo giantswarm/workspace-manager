@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
 
@@ -90,4 +91,15 @@ func TestReadOnlyToolsAreNotDestructive(t *testing.T) {
 		require.Equal(t, mcp.ToBoolPtr(false), a.DestructiveHint, "%s is read-only but reported destructive", st.Tool.Name)
 		require.Equal(t, mcp.ToBoolPtr(true), a.IdempotentHint, "%s is read-only but not reported idempotent", st.Tool.Name)
 	}
+}
+
+func TestToolConventions(t *testing.T) {
+	err := tooldescmcpgo.CheckServerConventions(docsServer(), tooldesc.Conventions{})
+	require.Error(t, err)
+	require.ElementsMatch(t, []string{
+		"list_repositories: convention: argument page pages another way: use limit and cursor",
+		"list_repositories: convention: argument pageSize pages another way: use limit and cursor",
+		"preview_workspace: convention: argument page pages another way: use limit and cursor",
+		"preview_workspace: convention: argument pageSize pages another way: use limit and cursor",
+	}, strings.Split(err.Error(), "\n"))
 }

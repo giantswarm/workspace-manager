@@ -275,7 +275,7 @@ func TestWorkspaceGrantsFailTheStart(t *testing.T) {
 		for _, m := range mutate {
 			m(o)
 		}
-		_, _, err := workspaceGrants(ctx, o, "https://wm.example.com", muster.Grants{}, clients, nil, nil, slog.Default())
+		_, _, err := workspaceGrants(ctx, o, "https://wm.example.com", muster.Grants{}, clients, nil, nil, slog.Default(), nil)
 		return err
 	}
 

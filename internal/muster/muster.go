@@ -10,9 +10,8 @@ package muster
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
-
-	"github.com/giantswarm/workspace-manager/internal/identity"
 )
 
 // GrantHeaderPrefix starts the header muster carries the person's token of
@@ -38,7 +37,7 @@ type Grants struct {
 // Token is the person's token for instance on this call, if muster attached
 // one.
 func (g Grants) Token(ctx context.Context, instance string) (string, bool) {
-	return identity.ProviderToken(ctx, instance)
+	return ProviderToken(ctx, instance)
 }
 
 // Connected reports whether the person granted instance's App in muster:
@@ -61,4 +60,28 @@ func (g Grants) SignIn(instance string) string {
 		return fmt.Sprintf("grant the App of provider %s once in muster: core_auth_login app=%s", instance, instance)
 	}
 	return fmt.Sprintf("muster holds no grant for provider %s: the workspace-manager's registration in muster names no App of it", instance)
+}
+
+type providerTokensKey struct{}
+
+// ContextWithProviderToken returns ctx carrying the person's token for a
+// provider instance as muster attached it to the call, beside any it carries
+// for another instance.
+func ContextWithProviderToken(ctx context.Context, instance, token string) context.Context {
+	if instance == "" || token == "" {
+		return ctx
+	}
+	prev, _ := ctx.Value(providerTokensKey{}).(map[string]string)
+	tokens := make(map[string]string, len(prev)+1)
+	maps.Copy(tokens, prev)
+	tokens[instance] = token
+	return context.WithValue(ctx, providerTokensKey{}, tokens)
+}
+
+// ProviderToken returns the person's token for a provider instance on this
+// call, if muster attached one.
+func ProviderToken(ctx context.Context, instance string) (string, bool) {
+	tokens, _ := ctx.Value(providerTokensKey{}).(map[string]string)
+	t, ok := tokens[instance]
+	return t, ok && t != ""
 }

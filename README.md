@@ -36,34 +36,20 @@ them; an `OAUTH_*` variable wins over them.
 | `GET /.well-known/jwks.json` | The workspace grant's verification keys, unauthenticated, with providers, `--enable-oauth` and `--grant-signing-key` (below) |
 | `:9464/metrics` | Prometheus metrics (`OTEL_METRICS_EXPORTER=prometheus`) |
 
-## The person's provider tokens: muster's grants
+## Provider user authorization
 
-A person's provider sign-in lives in muster, the platform's one store of a
-person's grants, never in the manager. muster keeps one OAuth **App** per
-provider instance with person sign-in (muster's `aggregator.providerApps`, each
-App named after its instance). The person grants each App once in muster (one
-grant per App per person, `core_auth_login app=<instance>`), which keeps the
-grant, refreshes it and attaches it to every call of this server's
-`MCPServer`, which names the Apps whose grants it receives
-(`auth.providerApps`, with `auth.forwardToken`). `--muster-provider-apps`
-names those instances (the chart's `muster.mcpServer.auth.providerApps`).
-GitHub and GitLab work side by side for one person.
+[Configure workspace-manager's own GitHub App](docs/github-authorization.md)
+for interactive repository access on GitHub.com. The manager stores grants in
+its OAuth runtime and asks for missing authorization with MCP URL elicitation.
 
-- Every MCP call carries the person's Dex ID token as its bearer, which names
-  the caller, and the token of each App the person granted in
-  `X-Muster-Grant-<instance>`; an App not granted sends no header. The
-  manager asks each token's provider whose it is (trusted for five minutes per
-  token) and hands it to the tools for its instance; a token the provider
-  refuses counts as not granted. No grant header reaches the tools.
-- `list_providers` names every instance with whether the person granted its
-  App. `authorize_workspace` needs the token of every provider of the
-  workspace on one call: a missing one is answered `connect_required` with
-  `"status": "grant_required"` and `"apps"` naming exactly those Apps, which
-  muster answers `auth_required` with each App's sign-in link.
-- The manager stores no token, serves no credential and is on no git
-  request's path: the egress gateway fetches the person's token from muster
-  for a Session's sandbox. Disconnecting is muster's
-  (`core_auth_logout app=<instance>`).
+During overlap, muster can attach the person's existing App grant in
+`X-Muster-Grant-<instance>` beside the caller's Dex bearer token. Enable the
+fallback with `muster.mcpServer.auth.providerApps`. Providers without their own
+registration continue to use this path. An unverified or rejected token is
+withheld. Tools serving a delegated caller refuse use of a personal forge grant.
+
+The Session egress gateway fetches its own Git credential from muster. The
+workspace manager uses its provider sync credentials for repository mirrors.
 
 
 Sign-ins earlier versions kept in the manager's namespace (a sealed Secret and
@@ -542,7 +528,7 @@ volume mounted at `--volume`:
 
 - `cmd/`: the CLI (`serve`, `sync`, `version`); every flag also reads an environment variable.
 - `internal/server`: the HTTP listener, the OAuth resource server, muster's provider grants and the caller's identity on each request; `routes.go` is the one place every route is registered.
-- `internal/identity`: the caller, the caller's Dex token and the provider token muster attached on the request context.
+- `internal/forgeauth`: workspace-manager's GitHub App and the caller's stored third-party grant.
 - `api/v1alpha1`: the Workspace API; `make generate` writes its deepcopy functions and the CRD the chart ships (`helm/workspace-manager/files/crds`).
 - `internal/workspace`: the Organization check, the provider validation, the Workspace store every tool reads and writes through, the selection a workspace's sources resolve to from the providers' listings (with why each repository is in), the last sync's manifest, and the volume's CSI handle.
 - `internal/controller`: the manager's controller, leader-elected among the replicas, watching the Workspaces of the workspaces' namespace and their sync Jobs: it runs each Workspace's sync cycle (the triggers, the no-op check, the selection and the credentials, the Job from the chart's template, the outcome from the manifest), sizes, claims and grows the volume from the installation's StorageClass, hands the Job kagent's Sessions for the session directories' cleanup, runs a deleted Workspace's cleanup to its last directory before its volume goes, and writes the Workspace's status, which nothing else writes.

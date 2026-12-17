@@ -12,12 +12,7 @@ import (
 // routes registers every route of the listener: this file is the one place a
 // new endpoint is added.
 func (s *Server) routes(mux *http.ServeMux, cfg Config, mcpSrv *mcpserver.MCPServer) error {
-	mux.HandleFunc("GET /healthz", ok)
-	// Readiness does not track the API server or Dex: the endpoint must stay
-	// reachable so clients read a failure from the tool result instead of an
-	// unready Service. It holds a starting replica back until its providers
-	// answered once, and turns a stopping one away while it drains.
-	mux.HandleFunc("GET /readyz", s.readyz)
+	s.health.Mount(mux)
 
 	if s.oauth != nil {
 		s.oauth.register(mux)

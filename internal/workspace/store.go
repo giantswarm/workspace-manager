@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/giantswarm/mcp-oauth/handler"
+
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -15,7 +17,6 @@ import (
 	"k8s.io/client-go/util/retry"
 
 	"github.com/giantswarm/workspace-manager/api/v1alpha1"
-	"github.com/giantswarm/workspace-manager/internal/identity"
 )
 
 // Store reads and writes the Workspaces of one namespace for the caller in
@@ -170,6 +171,13 @@ func (s *Store) RequestSync(ctx context.Context, name string, at time.Time) (*v1
 // check for. The write is conditional on the Workspace read, so that its
 // identifier follows every earlier one: a concurrent request reads again.
 func (s *Store) requestSync(ctx context.Context, name string, at time.Time) (*v1alpha1.Workspace, error) {
+	var requestedBy string
+	if user, ok := handler.UserInfoFromContext(ctx); ok && user != nil {
+		requestedBy = user.ID
+		if user.EmailVerified && user.Email != "" {
+			requestedBy = user.Email
+		}
+	}
 	var out *v1alpha1.Workspace
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		ws, err := s.get(ctx, name)
@@ -181,7 +189,7 @@ func (s *Store) requestSync(ctx context.Context, name string, at time.Time) (*v1
 			"resourceVersion": ws.ResourceVersion,
 			"annotations": map[string]string{
 				v1alpha1.AnnotationSyncRequested:   at.UTC().Format(time.RFC3339),
-				v1alpha1.AnnotationSyncRequestedBy: identity.Caller(ctx),
+				v1alpha1.AnnotationSyncRequestedBy: requestedBy,
 				v1alpha1.AnnotationSyncRequestIDs:  strings.Join(append(v1alpha1.SyncRequestIDs(ws), id), ","),
 			},
 		}})

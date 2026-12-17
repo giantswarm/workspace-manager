@@ -1,3 +1,20 @@
+{{- $github := .Values.githubOAuth -}}
+{{- $githubEnabled := or $github.provider $github.clientID $github.clientSecretRef.name -}}
+{{- if and $githubEnabled (not (and .Values.oauth.enabled .Values.oauth.authorizationServer.enabled)) -}}
+{{- fail "githubOAuth requires oauth.enabled and oauth.authorizationServer.enabled" -}}
+{{- end -}}
+{{- $storage := .Values.oauth.authorizationServer.storage -}}
+{{- if and .Values.oauth.enabled (eq $storage.type "valkey") (not (include "workspace-manager.sharedOAuth" .)) -}}
+{{- fail "OAuth Valkey storage requires oauth.authorizationServer.openIDProvider" -}}
+{{- end -}}
+{{- if and $githubEnabled (gt (int .Values.replicaCount) 1) (ne $storage.type "valkey") -}}
+{{- fail "githubOAuth requires OAuth Valkey storage with more than one replica" -}}
+{{- end -}}
+{{- if and $githubEnabled (eq $storage.type "valkey") -}}
+{{- if not (and $storage.valkey.username $storage.valkey.keyPrefix $storage.valkey.password.secretKeyRef.name) -}}
+{{- fail "githubOAuth with Valkey requires a dedicated username, key prefix and password Secret" -}}
+{{- end -}}
+{{- end -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -133,6 +150,14 @@ spec:
           */}}
           {{- $legacyKey := and .Values.oauth.enabled (not (include "workspace-manager.sharedOAuth" .)) .Values.oauth.encryptionKey.secretKeyRef.name }}
           env:
+            {{- if $githubEnabled }}
+            - name: WORKSPACE_MANAGER_GITHUB_OAUTH_PROVIDER
+              value: {{ required "githubOAuth.provider is required" $github.provider | quote }}
+            - name: WORKSPACE_MANAGER_GITHUB_OAUTH_CLIENT_ID
+              value: {{ required "githubOAuth.clientID is required" $github.clientID | quote }}
+            - name: WORKSPACE_MANAGER_GITHUB_OAUTH_CLIENT_SECRET_FILE
+              value: /etc/workspace-manager/github-oauth/client-secret
+            {{- end }}
             {{- if .Values.oauth.enabled }}
             {{- if include "workspace-manager.sharedOAuth" . }}
             {{- include "helm-mcp-lib.oauth.env" . | nindent 12 }}
@@ -276,6 +301,11 @@ spec:
           {{- $registration := dict }}
           {{- if $oauth.authorizationServer }}{{ $registration = .Values.oauth.authorizationServer.dynamicClientRegistration.initialAccessToken.secretKeyRef }}{{ end }}
           volumeMounts:
+            {{- if $githubEnabled }}
+            - name: github-oauth
+              mountPath: /etc/workspace-manager/github-oauth
+              readOnly: true
+            {{- end }}
             {{- if include "workspace-manager.sharedOAuth" . }}
             {{- include "helm-mcp-lib.oauth.volumeMounts" . | nindent 12 }}
             {{- end }}
@@ -315,6 +345,15 @@ spec:
               readOnly: true
             {{- end }}
       volumes:
+        {{- if $githubEnabled }}
+        - name: github-oauth
+          secret:
+            secretName: {{ required "githubOAuth.clientSecretRef.name is required" $github.clientSecretRef.name | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ required "githubOAuth.clientSecretRef.key is required" $github.clientSecretRef.key | quote }}
+                path: client-secret
+        {{- end }}
         {{- if include "workspace-manager.sharedOAuth" . }}
         {{- include "helm-mcp-lib.oauth.volumes" . | nindent 8 }}
         {{- end }}

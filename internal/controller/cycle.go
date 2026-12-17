@@ -95,7 +95,7 @@ func (c *Controller) cycle(ctx context.Context, ws *v1alpha1.Workspace, trigger 
 	var requests []string
 	if trigger == v1alpha1.TriggerRequest {
 		requests = v1alpha1.SyncRequestIDs(ws)
-		log = log.With("requestedAt", ws.Annotations[v1alpha1.AnnotationSyncRequested], "requestedBy", ws.Annotations[v1alpha1.AnnotationSyncRequestedBy],
+		log = log.With("requestedAt", ws.Annotations[v1alpha1.AnnotationSyncRequested],
 			"requests", requests)
 	}
 	log.Info("sync cycle starting")

@@ -14,7 +14,12 @@ import (
 	mcpserver "github.com/mark3labs/mcp-go/server"
 	"golang.org/x/oauth2"
 
-	"github.com/giantswarm/workspace-manager/internal/identity"
+	"github.com/giantswarm/mcp-oauth/handler"
+	oauthproviders "github.com/giantswarm/mcp-oauth/providers"
+
+	"github.com/giantswarm/mcp-oauth/thirdparty"
+
+	"github.com/giantswarm/workspace-manager/internal/forgeauth"
 	"github.com/giantswarm/workspace-manager/internal/muster"
 	"github.com/giantswarm/workspace-manager/internal/provider"
 	"github.com/giantswarm/workspace-manager/internal/workspace"
@@ -41,16 +46,18 @@ type ProvidersResult struct {
 }
 
 // addProviderTools registers list_providers.
-func addProviderTools(s *mcpserver.MCPServer, instances []provider.Instance, grants muster.Grants) {
+func addProviderTools(s *mcpserver.MCPServer, instances []provider.Instance, grants muster.Grants, github *forgeauth.GitHub) {
 	s.AddTool(mcp.NewTool("list_providers",
-		tooldescmcpgo.Describe("List the installation's workspace providers, each with its kind and whether you granted its App in muster.",
-			"With its host and the account you are signed in as on each connected one. muster is the one place your provider sign-in lives; a sign-in the provider refuses shows as not connected."),
+		tooldescmcpgo.Describe("List the installation's workspace providers, each with its kind and whether its App is connected.",
+			"With its host and the account you are signed in as on each connected one. A sign-in the provider refuses shows as not connected."),
 		readOnly(),
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithOutputSchema[ProvidersResult](),
 	), func(ctx context.Context, _ mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		if _, err := callerIdentity(ctx); err != nil {
+		if user, err := callerIdentity(ctx); err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
+		} else if user.IsOBO() {
+			return mcp.NewToolResultError(forgeauth.ErrUnverifiedCaller.Error()), nil
 		}
 		list := make([]ProviderStatus, len(instances))
 		var wg sync.WaitGroup
@@ -61,8 +68,12 @@ func addProviderTools(s *mcpserver.MCPServer, instances []provider.Instance, gra
 					list[i].Host = git[0].Name
 				}
 			}
-			token, ok := grants.Token(ctx, in.Name)
-			if !ok {
+			legacy, _ := grants.Token(ctx, in.Name)
+			token, err := github.Token(ctx, in.Name, legacy)
+			if err != nil {
+				continue
+			}
+			if token == "" {
 				list[i].SignIn = grants.SignIn(in.Name)
 				continue
 			}
@@ -76,7 +87,15 @@ func addProviderTools(s *mcpserver.MCPServer, instances []provider.Instance, gra
 				login, err := in.Person(ctx, oauth2.StaticTokenSource(&oauth2.Token{AccessToken: token}))
 				switch {
 				case errors.Is(err, provider.ErrCredentialRefused):
-					list[i].Connected, list[i].SignIn = false, grants.SignIn(in.Name)
+					list[i].Connected = false
+					if !github.Handles(in.Name) {
+						list[i].SignIn = grants.SignIn(in.Name)
+					} else {
+						var required *thirdparty.AuthorizationRequiredError
+						if err := github.Refused(ctx, in.Name, token); err != nil && !errors.As(err, &required) {
+							slog.WarnContext(ctx, "cannot invalidate GitHub credential", "provider", in.Name)
+						}
+					}
 				case err != nil:
 					slog.WarnContext(ctx, "the provider did not name the signed-in account", "provider", in.Name, "error", err)
 				default:
@@ -115,7 +134,7 @@ type OwnersResult struct {
 }
 
 // addOwnersTool registers list_owners.
-func addOwnersTool(s *mcpserver.MCPServer, store *workspace.Store, instances []provider.Instance, grants muster.Grants) {
+func addOwnersTool(s *mcpserver.MCPServer, store *workspace.Store, instances []provider.Instance, grants muster.Grants, github *forgeauth.GitHub, elicitor *URLElicitor) {
 	s.AddTool(mcp.NewTool("list_owners",
 		tooldescmcpgo.Describe("List the owners you reach on a provider instance, which a workspace's source picks repositories from.",
 			"The organizations, groups and user account, fetched with your own sign-in and sorted by name; without your grant of the provider's App, how to grant it."),
@@ -131,6 +150,13 @@ func addOwnersTool(s *mcpserver.MCPServer, store *workspace.Store, instances []p
 		if err := store.CheckOrganization(ctx, in.Organization); err != nil {
 			return toolError("list owners", err), nil
 		}
+		user, err := callerIdentity(ctx)
+		if err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+		if user.IsOBO() {
+			return mcp.NewToolResultError(forgeauth.ErrUnverifiedCaller.Error()), nil
+		}
 		i := slices.IndexFunc(instances, func(p provider.Instance) bool { return p.Name == in.Provider })
 		if i < 0 {
 			return mcp.NewToolResultError(fmt.Sprintf("list owners: unknown provider %q", in.Provider)), nil
@@ -143,13 +169,20 @@ func addOwnersTool(s *mcpserver.MCPServer, store *workspace.Store, instances []p
 			}
 			return mcp.NewToolResultStructured(res, res.SignIn)
 		}
-		token, ok := grants.Token(ctx, in.Provider)
-		if !ok {
+		legacy, _ := grants.Token(ctx, in.Provider)
+		token, err := github.Token(ctx, in.Provider, legacy)
+		if err != nil {
+			return providerError(ctx, req, elicitor, "list owners", err)
+		}
+		if token == "" {
 			return grantRequired(), nil
 		}
 		owners, err := instances[i].Owners(ctx, oauth2.StaticTokenSource(&oauth2.Token{AccessToken: token}))
 		switch {
 		case errors.Is(err, provider.ErrCredentialRefused):
+			if err := github.Refused(ctx, in.Provider, token); err != nil {
+				return providerError(ctx, req, elicitor, "list owners", err)
+			}
 			return grantRequired(), nil
 		case err != nil:
 			return mcp.NewToolResultErrorFromErr("list owners", err), nil
@@ -171,9 +204,9 @@ func addOwnersTool(s *mcpserver.MCPServer, store *workspace.Store, instances []p
 }
 
 // callerIdentity is the authenticated caller, without whom no tool acts.
-func callerIdentity(ctx context.Context) (*identity.Identity, error) {
-	id, ok := identity.FromContext(ctx)
-	if !ok || id.Subject == "" {
+func callerIdentity(ctx context.Context) (*oauthproviders.UserInfo, error) {
+	id, ok := handler.UserInfoFromContext(ctx)
+	if !ok || id == nil || id.Issuer == "" || id.ID == "" {
 		return nil, errors.New("no caller: this tool needs the server's OAuth")
 	}
 	return id, nil

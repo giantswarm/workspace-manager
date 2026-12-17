@@ -304,7 +304,7 @@ func (c *Controller) reconcileDeleted(ctx context.Context, ws *v1alpha1.Workspac
 	var requests []string
 	if requested {
 		requests = v1alpha1.SyncRequestIDs(ws)
-		log = log.With("requestedAt", ws.Annotations[v1alpha1.AnnotationSyncRequested], "requestedBy", ws.Annotations[v1alpha1.AnnotationSyncRequestedBy],
+		log = log.With("requestedAt", ws.Annotations[v1alpha1.AnnotationSyncRequested],
 			"requests", requests)
 	}
 

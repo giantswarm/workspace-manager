@@ -17,7 +17,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/giantswarm/workspace-manager/internal/identity"
+	"github.com/giantswarm/mcp-oauth/handler"
+	oauthproviders "github.com/giantswarm/mcp-oauth/providers"
 )
 
 // ErrForbidden is returned for a caller who is not a member of the
@@ -118,12 +119,12 @@ func lower(vs []string) []string {
 // Check returns nil when the caller in ctx is a member of org, ErrForbidden
 // otherwise.
 func (o Organizations) Check(ctx context.Context, org string) error {
-	id, ok := identity.FromContext(ctx)
-	if !ok {
+	id, ok := handler.UserInfoFromContext(ctx)
+	if !ok || id == nil {
 		return fmt.Errorf("%w: no authenticated caller", ErrForbidden)
 	}
 	if !o.member(id, org) {
-		return fmt.Errorf("%w: %s is not a member of Organization %q", ErrForbidden, id, org)
+		return fmt.Errorf("%w: caller is not a member of Organization %q", ErrForbidden, org)
 	}
 	return nil
 }
@@ -132,8 +133,8 @@ func (o Organizations) Check(ctx context.Context, org string) error {
 // whether or not they have a workspace; none for no caller.
 func (o Organizations) Of(ctx context.Context) []string {
 	out := []string{}
-	id, ok := identity.FromContext(ctx)
-	if !ok {
+	id, ok := handler.UserInfoFromContext(ctx)
+	if !ok || id == nil {
 		return out
 	}
 	for org := range o {
@@ -148,7 +149,7 @@ func (o Organizations) Of(ctx context.Context) []string {
 // member is the one place membership is decided: the caller carries one of
 // org's member groups, or the IdP verified the caller's email and it, or its
 // domain, is one of org's.
-func (o Organizations) member(id *identity.Identity, org string) bool {
+func (o Organizations) member(id *oauthproviders.UserInfo, org string) bool {
 	m := o[org]
 	if slices.ContainsFunc(m.Groups, func(g string) bool { return slices.Contains(id.Groups, g) }) {
 		return true

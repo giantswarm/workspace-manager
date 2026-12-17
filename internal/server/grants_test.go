@@ -11,8 +11,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/giantswarm/mcp-oauth/handler"
+	oauthproviders "github.com/giantswarm/mcp-oauth/providers"
+
 	"github.com/giantswarm/workspace-manager/internal/api"
-	"github.com/giantswarm/workspace-manager/internal/identity"
 	"github.com/giantswarm/workspace-manager/internal/muster"
 	"github.com/giantswarm/workspace-manager/internal/provider"
 )
@@ -40,16 +42,16 @@ func TestProviderAppGrants(t *testing.T) {
 	t.Cleanup(func() { srv.oauth.shutdown(context.Background()) })
 
 	type seen struct {
-		id      *identity.Identity
+		id      *oauthproviders.UserInfo
 		tokens  map[string]string
 		headers []string
 	}
 	var got seen
 	h := guardAfterValidation(srv, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got = seen{tokens: map[string]string{}}
-		got.id, _ = identity.FromContext(r.Context())
+		got.id, _ = handler.UserInfoFromContext(r.Context())
 		for _, name := range []string{"github", "gitlab"} {
-			if tok, ok := identity.ProviderToken(r.Context(), name); ok {
+			if tok, ok := muster.ProviderToken(r.Context(), name); ok {
 				got.tokens[name] = tok
 			}
 			if v := r.Header.Get(muster.GrantHeader(name)); v != "" {

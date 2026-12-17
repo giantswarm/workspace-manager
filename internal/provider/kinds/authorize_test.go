@@ -21,10 +21,11 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
 
+	oauthproviders "github.com/giantswarm/mcp-oauth/providers"
+
 	"github.com/giantswarm/workspace-manager/api/v1alpha1"
 	"github.com/giantswarm/workspace-manager/internal/authorize"
 	"github.com/giantswarm/workspace-manager/internal/grant"
-	"github.com/giantswarm/workspace-manager/internal/identity"
 	"github.com/giantswarm/workspace-manager/internal/mirror"
 	"github.com/giantswarm/workspace-manager/internal/muster"
 	"github.com/giantswarm/workspace-manager/internal/provider"
@@ -73,7 +74,7 @@ type authTokens map[string]map[string]string
 func (t authTokens) as(person string) context.Context {
 	ctx := context.Background()
 	for instance, tok := range t[person] {
-		ctx = identity.ContextWithProviderToken(ctx, instance, tok)
+		ctx = muster.ContextWithProviderToken(ctx, instance, tok)
 	}
 	return ctx
 }
@@ -83,8 +84,8 @@ var grants = muster.Grants{Apps: []string{"github", "code"}}
 
 // person is a caller: the Dex subject, and the email the grant names them
 // by.
-func person(subject string) *identity.Identity {
-	return &identity.Identity{Subject: subject, Email: subject + "@acme.test"}
+func person(subject string) *oauthproviders.UserInfo {
+	return &oauthproviders.UserInfo{Issuer: "https://dex.example.test", ID: subject, Email: subject + "@acme.test", EmailVerified: true}
 }
 
 type authFixture struct {
@@ -262,7 +263,7 @@ func verified(t *testing.T, keys *grant.KeySource, token string) grant.Claims {
 // naming the subject would admit nobody.
 func TestTheGrantNamesTheCallerAsKagentNamesTheCreator(t *testing.T) {
 	f := authSetup(t)
-	res, err := f.authorizer.Authorize(f.tokens.as("alice"), &identity.Identity{Subject: "alice", Email: "alice@acme.test"}, "otter")
+	res, err := f.authorizer.Authorize(f.tokens.as("alice"), &oauthproviders.UserInfo{Issuer: "https://dex.example.test", ID: "alice", Email: "alice@acme.test", EmailVerified: true}, "otter")
 	require.NoError(t, err)
 	require.Equal(t, authorize.Granted, res.Outcome, res.Reason)
 	sub := verified(t, f.keys, res.Grant).Subject
@@ -270,7 +271,7 @@ func TestTheGrantNamesTheCallerAsKagentNamesTheCreator(t *testing.T) {
 		assert.Equal(t, admitted, sub == creator, "creator %q against the grant's sub %q", creator, sub)
 	}
 
-	res, err = f.authorizer.Authorize(f.tokens.as("alice"), &identity.Identity{Subject: "alice"}, "otter")
+	res, err = f.authorizer.Authorize(f.tokens.as("alice"), &oauthproviders.UserInfo{Issuer: "https://dex.example.test", ID: "alice"}, "otter")
 	require.ErrorIs(t, err, authorize.ErrNoEmail)
 	assert.Nil(t, res)
 }
@@ -454,7 +455,7 @@ func TestALargeOrganizationIsCheckedInWhatTheWorkspaceSelects(t *testing.T) {
 			})
 			require.NoError(t, err)
 
-			alice := identity.ContextWithProviderToken(context.Background(), "github", gh.Person(reads...))
+			alice := muster.ContextWithProviderToken(context.Background(), "github", gh.Person(reads...))
 			gh.Latency = latency
 			start := time.Now()
 			res, err := a.Authorize(alice, person("alice"), "big")
@@ -500,7 +501,7 @@ func TestALargeGitLabGroupIsCheckedInWhatTheWorkspaceSelects(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	alice := identity.ContextWithProviderToken(context.Background(), "gitlab", gl.Person(reads...))
+	alice := muster.ContextWithProviderToken(context.Background(), "gitlab", gl.Person(reads...))
 	gl.Latency = latency
 	start := time.Now()
 	res, err := a.Authorize(alice, person("alice"), "big")

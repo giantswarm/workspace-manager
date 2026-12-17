@@ -12,7 +12,8 @@ import (
 
 	"golang.org/x/oauth2"
 
-	"github.com/giantswarm/workspace-manager/internal/identity"
+	"github.com/giantswarm/mcp-oauth/handler"
+
 	"github.com/giantswarm/workspace-manager/internal/muster"
 	"github.com/giantswarm/workspace-manager/internal/provider"
 )
@@ -59,23 +60,27 @@ func newGrantGuard(cfg Grants, log *slog.Logger) (*grantGuard, error) {
 // protect puts every App token the provider accepts on the request's context
 // and drops every grant header, so nothing downstream reads one unverified. A
 // token its provider refuses (revoked there) is left off, as if not granted;
-// one the provider could not be asked about is kept, and the tool's own call
-// to the provider answers.
+// one the provider could not verify is also withheld.
 func (g *grantGuard) protect(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
+		user, _ := handler.UserInfoFromContext(ctx)
 		tokens := make(map[string]string, len(g.apps))
 		for _, in := range g.apps {
+			if user == nil || user.IsOBO() {
+				break
+			}
 			token := strings.TrimSpace(r.Header.Get(muster.GrantHeader(in.Name)))
 			if token == "" {
 				continue
 			}
-			switch err := g.verifier.verify(ctx, in.Kind, token); {
+			switch err := g.verifier.verify(ctx, in.Name, in.Kind, token); {
 			case errors.Is(err, provider.ErrCredentialRefused):
 				g.log.Info("provider refused the person's App token: treated as not granted", "provider", in.Name)
 				continue
 			case err != nil:
-				g.log.Warn("App token not verified: kept for the tool's own call to the provider", "provider", in.Name, "error", err)
+				g.log.Warn("provider verification unavailable", "provider", in.Name, "error", err)
+				continue
 			}
 			tokens[in.Name] = token
 		}
@@ -86,7 +91,7 @@ func (g *grantGuard) protect(next http.Handler) http.Handler {
 			}
 		}
 		for name, token := range tokens {
-			ctx = identity.ContextWithProviderToken(ctx, name, token)
+			ctx = muster.ContextWithProviderToken(ctx, name, token)
 		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
@@ -98,23 +103,28 @@ const (
 )
 
 // tokenVerifier caches successful provider verification until its cache entry expires.
+type grantCacheKey struct {
+	instance string
+	digest   [sha256.Size]byte
+}
+
 type tokenVerifier struct {
 	ttl time.Duration
 
 	mu    sync.Mutex
-	cache map[[sha256.Size]byte]time.Time
+	cache map[grantCacheKey]time.Time
 }
 
 func newTokenVerifier(ttl time.Duration) *tokenVerifier {
 	if ttl <= 0 {
 		ttl = defaultGrantCacheTTL
 	}
-	return &tokenVerifier{ttl: ttl, cache: map[[sha256.Size]byte]time.Time{}}
+	return &tokenVerifier{ttl: ttl, cache: map[grantCacheKey]time.Time{}}
 }
 
 // verify asks kind whose token this is, unless the cache already trusts it.
-func (v *tokenVerifier) verify(ctx context.Context, kind provider.Kind, token string) error {
-	key := sha256.Sum256([]byte(token))
+func (v *tokenVerifier) verify(ctx context.Context, instance string, kind provider.Kind, token string) error {
+	key := grantCacheKey{instance: instance, digest: sha256.Sum256([]byte(token))}
 	now := time.Now()
 	v.mu.Lock()
 	until, ok := v.cache[key]

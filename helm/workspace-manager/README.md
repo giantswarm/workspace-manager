@@ -69,6 +69,10 @@ Manages the Agent Platform's workspaces, the sources agent sessions work on and 
 | mcp.path | string | `"/mcp"` | MCP endpoint path. |
 | mcp.allowedHosts | list | `[]` | Host header values the MCP endpoint accepts besides loopback (`MCP_ALLOWED_HOSTS`): the public host name, when a proxy in the same pod forwards to a loopback listener and keeps the original `Host`. With any listed, every request's `Host` must be one of them. |
 | mcp.allowedOrigins | list | `[]` | Browser origins (`scheme://host[:port]`) the MCP endpoint serves besides its own (`MCP_ALLOWED_ORIGINS`), for a web application on another origin that calls it directly. Cross-origin browser requests are refused otherwise. |
+| githubOAuth.provider | string | `""` |  |
+| githubOAuth.clientID | string | `""` |  |
+| githubOAuth.clientSecretRef.name | string | `""` |  |
+| githubOAuth.clientSecretRef.key | string | `"clientSecret"` |  |
 | oauth.enabled | bool | `false` | Make workspace-manager an OAuth 2.1 resource server (mcp-oauth): the MCP endpoint requires a bearer token Dex issued, and every call carries the caller's identity and Dex token, from which the caller's Organization is checked. muster forwards the session's Dex id_token (its MCPServer registration with `auth.forwardToken`, beside the person's App tokens of `muster.mcpServer.auth.providerApps`); it is validated against Dex's JWKS when its issuer and audience are trusted (`resourceServer.trustedIssuers`, or the deprecated `trustedAudiences`). Off: no caller, so nothing that needs an Organization works; only for a server nothing but a trusted proxy can reach. |
 | oauth.encryptionKey | object | `{"secretKeyRef":{"key":"encryption-key","name":""}}` | This server's own encryption key. |
 | oauth.resourceServer.resource | string | `""` | The main protected resource, by its full URL (`OAUTH_RESOURCE`). Empty uses the issuer. |
@@ -87,6 +91,12 @@ Manages the Agent Platform's workspaces, the sources agent sessions work on and 
 | oauth.authorizationServer.dynamicClientRegistration.initialAccessToken.secretKeyRef | object | `{"key":"token","name":""}` | Secret key with the RFC 7591 initial access token a registration must present (mcp-oauth reads it from `OAUTH_INITIAL_ACCESS_TOKEN_FILE`). |
 | oauth.authorizationServer.clientIDMetadataDocuments.enabled | bool | `true` | Accept URL client IDs (client ID metadata documents) (`OAUTH_ENABLE_CLIENT_ID_METADATA_DOCUMENTS`). |
 | oauth.authorizationServer.storage.type | string | `"memory"` | Token storage (`OAUTH_STORAGE_BACKEND`). Memory loses every session on restart and is one replica's own (registered clients, sign-in state and tokens): a client that signs in to this server directly needs `replicaCount: 1`. |
+| oauth.authorizationServer.storage.valkey.address | string | `""` |  |
+| oauth.authorizationServer.storage.valkey.keyPrefix | string | `""` |  |
+| oauth.authorizationServer.storage.valkey.tls | bool | `true` |  |
+| oauth.authorizationServer.storage.valkey.username | string | `""` |  |
+| oauth.authorizationServer.storage.valkey.password.secretKeyRef.name | string | `""` |  |
+| oauth.authorizationServer.storage.valkey.password.secretKeyRef.key | string | `"password"` |  |
 | oauth.baseURL | string | `""` | Deprecated: use `authorizationServer.issuer`. |
 | oauth.dex.issuerURL | string | `""` | Deprecated: use `authorizationServer.upstream.issuer`. |
 | oauth.dex.clientID | string | `""` | Deprecated: use `authorizationServer.upstream.client.id`. |
