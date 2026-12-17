@@ -17,10 +17,12 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
 
+	"github.com/giantswarm/mcp-oauth/handler"
+	oauthproviders "github.com/giantswarm/mcp-oauth/providers"
+
 	"github.com/giantswarm/workspace-manager/api/v1alpha1"
 	"github.com/giantswarm/workspace-manager/internal/authorize"
 	"github.com/giantswarm/workspace-manager/internal/grant"
-	"github.com/giantswarm/workspace-manager/internal/identity"
 )
 
 type oneWorkspace struct{ ws *v1alpha1.Workspace }
@@ -48,7 +50,7 @@ func TestAuthorizeWorkspaceTool(t *testing.T) {
 	})
 	require.NoError(t, err)
 	cfg := Config{Authorizer: a}
-	ctx := identity.ContextWith(context.Background(), &identity.Identity{Subject: "alice-sub", Email: "alice@example.com"})
+	ctx := handler.ContextWithUserInfo(context.Background(), &oauthproviders.UserInfo{Issuer: "https://dex.example.test", ID: "alice-sub", Email: "alice@example.com", EmailVerified: true})
 
 	t.Run("listed", func(t *testing.T) {
 		out := NewMCPServer(cfg, "test").HandleMessage(ctx, []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)).(mcp.JSONRPCResponse)
@@ -63,7 +65,7 @@ func TestAuthorizeWorkspaceTool(t *testing.T) {
 	})
 
 	t.Run("a caller without an email gets no grant", func(t *testing.T) {
-		noEmail := identity.ContextWith(context.Background(), &identity.Identity{Subject: "alice-sub"})
+		noEmail := handler.ContextWithUserInfo(context.Background(), &oauthproviders.UserInfo{Issuer: "https://dex.example.test", ID: "alice-sub"})
 		res := callTool(t, noEmail, cfg, "authorize_workspace", map[string]any{"workspace": "otter"})
 		require.True(t, res.IsError)
 		require.Len(t, res.Content, 1)

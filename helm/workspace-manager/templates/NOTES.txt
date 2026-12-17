@@ -1,7 +1,10 @@
 workspace-manager is running; workspaces live in {{ .Values.workspaces.namespace }}.
 
   MCP : http://{{ include "helm-mcp-lib.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.port }}{{ .Values.mcp.path }}
-{{- if .Values.oauth.enabled }}
+{{- if include "workspace-manager.sharedOAuth" . }}
+
+MCP calls require a token accepted by the configured OAuth resource server.
+{{- else if .Values.oauth.enabled }}
 {{- $oauth := include "workspace-manager.oauth" . | fromJson }}
 {{- if $oauth.trustedIssuers }}
 

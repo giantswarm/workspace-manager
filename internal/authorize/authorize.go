@@ -28,13 +28,17 @@ import (
 	"strings"
 	"time"
 
+	"github.com/giantswarm/mcp-oauth/handler"
+
 	"golang.org/x/oauth2"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/kubernetes"
 
+	oauthproviders "github.com/giantswarm/mcp-oauth/providers"
+
 	"github.com/giantswarm/workspace-manager/api/v1alpha1"
+	"github.com/giantswarm/workspace-manager/internal/forgeauth"
 	"github.com/giantswarm/workspace-manager/internal/grant"
-	"github.com/giantswarm/workspace-manager/internal/identity"
 	"github.com/giantswarm/workspace-manager/internal/mirror"
 	"github.com/giantswarm/workspace-manager/internal/muster"
 	"github.com/giantswarm/workspace-manager/internal/provider"
@@ -60,6 +64,7 @@ type Config struct {
 	Instances []provider.Instance
 	// Grants are the person's tokens muster attaches to the call.
 	Grants muster.Grants
+	GitHub *forgeauth.GitHub
 	// Signer signs the grant.
 	Signer *grant.Signer
 	// Broker is the token broker the egress gateway fetches the person's
@@ -88,7 +93,7 @@ const DefaultCheckTimeout = 20 * time.Second
 
 // ErrNoEmail refuses a caller whose identity carries no email, which the
 // grant names the person by: a grant without one admits nobody.
-var ErrNoEmail = errors.New("the caller's identity has no email, which the grant names the person by")
+var ErrNoEmail = errors.New("the caller's identity has no verified email, which Session admission requires")
 
 // Authorizer runs the check.
 type Authorizer struct {
@@ -196,12 +201,15 @@ type Result struct {
 // to check (the workspace unknown or not the caller's Organization's, a caller
 // without an email, a provider or the API server failing); every answer about
 // the person's access is a Result.
-func (a *Authorizer) Authorize(ctx context.Context, id *identity.Identity, name string) (*Result, error) {
-	if id == nil || id.Subject == "" {
+func (a *Authorizer) Authorize(ctx context.Context, id *oauthproviders.UserInfo, name string) (*Result, error) {
+	if id == nil || id.Issuer == "" || id.ID == "" {
 		return nil, errors.New("authorize: no caller")
 	}
-	if id.Email == "" {
+	if id.Email == "" || !id.EmailVerified {
 		return nil, ErrNoEmail
+	}
+	if id.IsOBO() {
+		return nil, forgeauth.ErrUnverifiedCaller
 	}
 	ws, err := a.cfg.Workspaces.Get(ctx, name)
 	if err != nil {
@@ -254,8 +262,13 @@ func (a *Authorizer) Authorize(ctx context.Context, id *identity.Identity, name 
 	// The person's token per provider; every one without is named at once.
 	tokens := map[string]string{}
 	for _, p := range providers {
-		if tok, ok := a.cfg.Grants.Token(ctx, p); ok {
-			tokens[p] = tok
+		legacy, _ := a.cfg.Grants.Token(ctx, p)
+		token, err := a.cfg.GitHub.Token(ctx, p, legacy)
+		if err != nil {
+			return nil, err
+		}
+		if token != "" {
+			tokens[p] = token
 			continue
 		}
 		res.Connect = append(res.Connect, a.connect(p))
@@ -280,6 +293,9 @@ func (a *Authorizer) Authorize(ctx context.Context, id *identity.Identity, name 
 			}
 			items, err := kind.Readable(checkCtx, cred, owner, names)
 			if errors.Is(err, provider.ErrCredentialRefused) {
+				if err := a.cfg.GitHub.Refused(ctx, p, tokens[p]); err != nil {
+					return nil, err
+				}
 				res.Connect = append(res.Connect, a.connect(p))
 				break
 			}
@@ -341,6 +357,7 @@ func (a *Authorizer) Authorize(ctx context.Context, id *identity.Identity, name 
 // failed request is logged: the grant stands, and the next Session start
 // asks again.
 func (a *Authorizer) refresh(ctx context.Context, ws *v1alpha1.Workspace) bool {
+	user, _ := handler.UserInfoFromContext(ctx)
 	if ws.Status.ActiveSync != nil || ws.Annotations[v1alpha1.AnnotationSyncRequested] != "" {
 		return false
 	}
@@ -349,10 +366,10 @@ func (a *Authorizer) refresh(ctx context.Context, ws *v1alpha1.Workspace) bool {
 		return false
 	}
 	if _, err := a.cfg.Workspaces.RequestSync(ctx, ws.Name, now); err != nil {
-		slog.WarnContext(ctx, "workspace sync not requested", identity.LogAttr(ctx), "workspace", ws.Name, "error", err)
+		slog.WarnContext(ctx, "workspace sync not requested", slog.Any("user", user), "workspace", ws.Name, "error", err)
 		return false
 	}
-	slog.InfoContext(ctx, "workspace sync requested: the last sync is older than the refresh threshold", identity.LogAttr(ctx),
+	slog.InfoContext(ctx, "workspace sync requested: the last sync is older than the refresh threshold", slog.Any("user", user),
 		"workspace", ws.Name, "refreshAfter", a.cfg.RefreshAfter)
 	return true
 }

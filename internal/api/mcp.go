@@ -8,9 +8,13 @@ package api
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
+	"github.com/giantswarm/mcp-oauth/handler"
 	brandmcpgo "github.com/giantswarm/mcp-toolkit/brand/mcpgo"
+	"github.com/giantswarm/mcp-toolkit/toolpolicy"
+	toolpolicymcpgo "github.com/giantswarm/mcp-toolkit/toolpolicy/mcpgo"
 	"github.com/mark3labs/mcp-go/mcp"
 	mcpotel "github.com/mark3labs/mcp-go/otel"
 	mcpserver "github.com/mark3labs/mcp-go/server"
@@ -23,6 +27,7 @@ import (
 
 	"github.com/giantswarm/workspace-manager/internal/authorize"
 	"github.com/giantswarm/workspace-manager/internal/controller"
+	"github.com/giantswarm/workspace-manager/internal/forgeauth"
 	"github.com/giantswarm/workspace-manager/internal/muster"
 	"github.com/giantswarm/workspace-manager/internal/provider"
 	"github.com/giantswarm/workspace-manager/internal/workspace"
@@ -49,7 +54,9 @@ type Config struct {
 	Sizing controller.Sizing
 	// Grants are the person's provider tokens muster attaches to the call:
 	// with Providers, they serve list_providers and, with Kube, list_owners.
-	Grants muster.Grants
+	Grants   muster.Grants
+	GitHub   *forgeauth.GitHub
+	Elicitor *URLElicitor
 	// Authorizer, when set, serves authorize_workspace.
 	Authorizer *authorize.Authorizer
 }
@@ -77,7 +84,14 @@ func readOnly() mcp.ToolOption {
 func NewMCPServer(cfg Config, version string) *mcpserver.MCPServer {
 	s := mcpserver.NewMCPServer("workspace-manager", version,
 		mcpserver.WithToolHandlerMiddleware(genAIToolName),
-		mcpserver.WithToolHandlerMiddleware(toolDuration(otel.Meter(tracerName))),
+		mcpserver.WithToolHandlerMiddleware(connectRetry(cfg.Elicitor)),
+		toolpolicymcpgo.New(toolpolicy.Options{
+			Meter: otel.Meter(tracerName), Logger: slog.Default(), Timeout: -1,
+			User: func(ctx context.Context) slog.LogValuer {
+				user, _ := handler.UserInfoFromContext(ctx)
+				return user
+			},
+		}),
 		// The HTTP server span already joined the inbound traceparent, so the
 		// MCP spans nest under it instead of extracting it a second time.
 		mcpotel.WithServerTracingPropagator(otel.Tracer(tracerName), propagation.NewCompositeTextMapPropagator()),
@@ -93,7 +107,7 @@ func NewMCPServer(cfg Config, version string) *mcpserver.MCPServer {
 		store := workspace.NewStore(cfg.Kube.Dynamic, cfg.Namespace, cfg.Organizations, names)
 		addWorkspaceTools(s, &workspaceTools{store: store, core: cfg.Kube.Clientset, namespace: cfg.Namespace, now: time.Now})
 		if len(cfg.Providers) > 0 {
-			addOwnersTool(s, store, cfg.Providers, cfg.Grants)
+			addOwnersTool(s, store, cfg.Providers, cfg.Grants, cfg.GitHub, cfg.Elicitor)
 		}
 		if len(cfg.Providers) > 0 && cfg.Secrets != nil {
 			sizing := cfg.Sizing
@@ -104,10 +118,10 @@ func NewMCPServer(cfg Config, version string) *mcpserver.MCPServer {
 		}
 	}
 	if len(cfg.Providers) > 0 {
-		addProviderTools(s, cfg.Providers, cfg.Grants)
+		addProviderTools(s, cfg.Providers, cfg.Grants, cfg.GitHub)
 	}
 	if cfg.Authorizer != nil {
-		addAuthorizeTool(s, cfg.Authorizer)
+		addAuthorizeTool(s, cfg.Authorizer, cfg.Elicitor)
 	}
 	return s
 }

@@ -2,19 +2,20 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 
+	"github.com/giantswarm/mcp-oauth/thirdparty"
 	tooldescmcpgo "github.com/giantswarm/mcp-toolkit/tooldesc/mcpgo"
 	"github.com/mark3labs/mcp-go/mcp"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 
 	"github.com/giantswarm/workspace-manager/internal/authorize"
-	"github.com/giantswarm/workspace-manager/internal/identity"
 )
 
 // addAuthorizeTool registers authorize_workspace.
-func addAuthorizeTool(s *mcpserver.MCPServer, a *authorize.Authorizer) {
+func addAuthorizeTool(s *mcpserver.MCPServer, a *authorize.Authorizer, elicitor *URLElicitor) {
 	s.AddTool(mcp.NewTool("authorize_workspace",
 		tooldescmcpgo.Describe("Check that you can read every repository of a workspace before you start a Session on it: a grant, or why not.",
 			"Granted: a short-lived grant to pass to start_session, naming the repositories pushed to since the last sync. "+
@@ -38,9 +39,13 @@ func addAuthorizeTool(s *mcpserver.MCPServer, a *authorize.Authorizer) {
 		}
 		res, err := a.Authorize(ctx, id, name)
 		if err != nil {
+			var required *thirdparty.AuthorizationRequiredError
+			if errors.As(err, &required) {
+				return providerError(ctx, req, elicitor, "authorize workspace", err)
+			}
 			return mcp.NewToolResultErrorFromErr("authorize workspace", err), nil
 		}
-		slog.InfoContext(ctx, "workspace authorized", identity.LogAttr(ctx), "workspace", name, "outcome", res.Outcome,
+		slog.InfoContext(ctx, "workspace authorized", slog.Any("user", id), "workspace", name, "outcome", res.Outcome,
 			"repositories", len(res.Repositories), "changed", len(res.Changed), "unreadable", len(res.Unreadable), "connect", len(res.Connect))
 		text := res.Reason
 		if res.Outcome == authorize.Granted {

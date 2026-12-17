@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/giantswarm/mcp-oauth/handler"
+
 	"github.com/giantswarm/mcp-toolkit/k8s"
 	tooldescmcpgo "github.com/giantswarm/mcp-toolkit/tooldesc/mcpgo"
 	"github.com/mark3labs/mcp-go/mcp"
@@ -18,7 +20,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/giantswarm/workspace-manager/api/v1alpha1"
-	"github.com/giantswarm/workspace-manager/internal/identity"
+
 	"github.com/giantswarm/workspace-manager/internal/workspace"
 )
 
@@ -331,7 +333,7 @@ func addWorkspaceTools(s *mcpserver.MCPServer, t *workspaceTools) {
 		if err != nil {
 			return toolError("create workspace", err), nil
 		}
-		slog.InfoContext(ctx, "workspace created", identity.LogAttr(ctx), "workspace", created.Name, "organization", created.Spec.Organization, "sources", len(created.Spec.Sources))
+		slog.InfoContext(ctx, "workspace created", requestUser(ctx), "workspace", created.Name, "organization", created.Spec.Organization, "sources", len(created.Spec.Sources))
 		w, err := t.view(ctx, created)
 		if err != nil {
 			return toolError("create workspace", err), nil
@@ -378,7 +380,7 @@ func addWorkspaceTools(s *mcpserver.MCPServer, t *workspaceTools) {
 		if err != nil {
 			return toolError("update workspace", err), nil
 		}
-		slog.InfoContext(ctx, "workspace updated", identity.LogAttr(ctx), "workspace", updated.Name, "organization", updated.Spec.Organization, "sources", len(updated.Spec.Sources))
+		slog.InfoContext(ctx, "workspace updated", requestUser(ctx), "workspace", updated.Name, "organization", updated.Spec.Organization, "sources", len(updated.Spec.Sources))
 		w, err := t.view(ctx, updated)
 		if err != nil {
 			return toolError("update workspace", err), nil
@@ -410,10 +412,10 @@ func addWorkspaceTools(s *mcpserver.MCPServer, t *workspaceTools) {
 		}
 		text := fmt.Sprintf("Deleted workspace %s: its sync stops and no new Session starts on it.", name)
 		if res.AlreadyDeleting {
-			slog.InfoContext(ctx, "workspace deletion cycle requested", identity.LogAttr(ctx), "workspace", name, "organization", ws.Spec.Organization, "sessions", len(res.Sessions))
+			slog.InfoContext(ctx, "workspace deletion cycle requested", requestUser(ctx), "workspace", name, "organization", ws.Spec.Organization, "sessions", len(res.Sessions))
 			text = fmt.Sprintf("Workspace %s is already being deleted: the controller runs its deletion cycle now, and the workspace goes once no session directory is left.", name)
 		} else {
-			slog.InfoContext(ctx, "workspace deleted", identity.LogAttr(ctx), "workspace", name, "organization", ws.Spec.Organization, "sessions", len(res.Sessions))
+			slog.InfoContext(ctx, "workspace deleted", requestUser(ctx), "workspace", name, "organization", ws.Spec.Organization, "sessions", len(res.Sessions))
 		}
 		if len(res.Sessions) > 0 {
 			text += fmt.Sprintf(" %d Sessions still have a directory on it: %s.", len(res.Sessions), strings.Join(res.Sessions, ", "))
@@ -447,7 +449,7 @@ func addWorkspaceTools(s *mcpserver.MCPServer, t *workspaceTools) {
 			res.RequestID = ids[len(ids)-1]
 		}
 		res.RequestedAt, _ = time.Parse(time.RFC3339, ws.Annotations[v1alpha1.AnnotationSyncRequested])
-		slog.InfoContext(ctx, "workspace sync requested", identity.LogAttr(ctx), "workspace", name, "organization", ws.Spec.Organization, "requestId", res.RequestID)
+		slog.InfoContext(ctx, "workspace sync requested", requestUser(ctx), "workspace", name, "organization", ws.Spec.Organization, "requestId", res.RequestID)
 		text := fmt.Sprintf("Sync of workspace %s requested: the controller starts its cycle now.", name)
 		if res.Deleting {
 			text = fmt.Sprintf("Deletion cycle of workspace %s requested: the workspace is being deleted, and the controller runs its deletion cycle now.", name)
@@ -620,4 +622,9 @@ func message(err error) string {
 		return status.Status().Message
 	}
 	return err.Error()
+}
+
+func requestUser(ctx context.Context) slog.Attr {
+	user, _ := handler.UserInfoFromContext(ctx)
+	return slog.Any("user", user)
 }

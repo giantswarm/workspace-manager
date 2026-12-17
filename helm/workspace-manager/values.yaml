@@ -281,6 +281,14 @@ mcp:
   # otherwise.
   allowedOrigins: []  # @schema item: string
 
+# GitHub.com App user authorization for one workspace provider.
+githubOAuth:
+  provider: ""
+  clientID: ""
+  clientSecretRef:
+    name: ""
+    key: clientSecret
+
 oauth:
   # -- Make workspace-manager an OAuth 2.1 resource server (mcp-oauth): the
   # MCP endpoint requires a bearer token Dex issued, and every call carries the
@@ -389,7 +397,16 @@ oauth:
       # session on restart and is one replica's own (registered clients,
       # sign-in state and tokens): a client that signs in to this server
       # directly needs `replicaCount: 1`.
-      type: memory  # @schema enum: [memory]
+      type: memory  # @schema enum: [memory, valkey]
+      valkey:
+        address: ""
+        keyPrefix: ""
+        tls: true
+        username: ""
+        password:
+          secretKeyRef:
+            name: ""
+            key: password
   # -- Deprecated: use `authorizationServer.issuer`.
   baseURL: ""
   dex:

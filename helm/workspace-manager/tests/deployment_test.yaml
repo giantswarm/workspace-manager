@@ -496,3 +496,47 @@ tests:
       - equal:
           path: spec.template.spec.volumes[?(@.name == "oauth-encryption")].secret.secretName
           value: workspace-oauth-key
+  - it: projects the GitHub OAuth client secret
+    template: templates/deployment.yaml
+    set:
+      replicaCount: 2
+      oauth.enabled: true
+      oauth.resourceServer.requireResourceAccessTokens: true
+      oauth.authorizationServer.issuer: https://workspace.example.com
+      oauth.authorizationServer.openIDProvider:
+        type: dex
+        issuer: https://dex.example.com
+        client:
+          id: workspace
+          secretKeyRef:
+            name: workspace-dex
+      oauth.authorizationServer.storage:
+        type: valkey
+        valkey:
+          address: valkey.example.com:6379
+          username: workspace-manager
+          keyPrefix: "workspace-manager:"
+          password:
+            secretKeyRef:
+              name: workspace-valkey
+      githubOAuth:
+        provider: github
+        clientID: app-client
+        clientSecretRef:
+          name: workspace-github-oauth
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: WORKSPACE_MANAGER_GITHUB_OAUTH_CLIENT_SECRET_FILE
+            value: /etc/workspace-manager/github-oauth/client-secret
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: github-oauth
+            secret:
+              secretName: workspace-github-oauth
+              defaultMode: 288
+              items:
+                - key: clientSecret
+                  path: client-secret

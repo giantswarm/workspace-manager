@@ -632,3 +632,8 @@ func (e *statusError) Error() string {
 	}
 	return s
 }
+
+// UsesPublicEndpoints reports whether OAuth tokens from GitHub.com can be sent to this instance.
+func (k *Kind) UsesPublicEndpoints() bool {
+	return k.web.String() == "https://github.com" && k.api.String() == "https://api.github.com"
+}

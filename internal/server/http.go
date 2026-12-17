@@ -13,12 +13,14 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
-	"sync/atomic"
 	"time"
 
+	"github.com/giantswarm/mcp-toolkit/health"
 	"github.com/giantswarm/mcp-toolkit/httpx"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+
+	"github.com/giantswarm/workspace-manager/internal/forgeauth"
 )
 
 const httpShutdownTimeout = 15 * time.Second
@@ -36,6 +38,7 @@ type Config struct {
 	// App muster attaches to the call (muster.GrantHeader). It needs OAuth,
 	// which validates the person's Dex ID token.
 	Grants *Grants
+	GitHub *forgeauth.GitHub
 	// JWKS, when set, publishes the workspace grant's verification keys at
 	// grant.JWKSPath.
 	JWKS http.Handler
@@ -54,14 +57,13 @@ type Config struct {
 
 // Server is the assembled HTTP server.
 type Server struct {
-	http     *http.Server
-	mcp      *mcpserver.StreamableHTTPServer
-	oauth    *oauthRuntime
-	grants   *grantGuard
-	ready    func() bool
-	drain    time.Duration
-	draining atomic.Bool
-	log      *slog.Logger
+	http   *http.Server
+	mcp    *mcpserver.StreamableHTTPServer
+	oauth  *oauthRuntime
+	grants *grantGuard
+	health *health.Health
+	drain  time.Duration
+	log    *slog.Logger
 }
 
 // New builds the server.
@@ -72,7 +74,16 @@ func New(cfg Config, mcpSrv *mcpserver.MCPServer, log *slog.Logger) (*Server, er
 	if cfg.MCPPath == "" {
 		cfg.MCPPath = "/mcp"
 	}
-	s := &Server{log: log, ready: cfg.Ready, drain: cfg.Drain}
+	s := &Server{log: log, health: health.New(health.WithLogger(log)), drain: cfg.Drain}
+	s.health.SetReady(true)
+	if cfg.Ready != nil {
+		s.health.AddReadinessCheck("providers", func(context.Context) error {
+			if !cfg.Ready() {
+				return errors.New("waiting for providers to answer")
+			}
+			return nil
+		})
+	}
 	if cfg.OAuth != nil {
 		o, err := newOAuth(*cfg.OAuth, cfg.MCPPath, log)
 		if err != nil {
@@ -91,6 +102,19 @@ func New(cfg Config, mcpSrv *mcpserver.MCPServer, log *slog.Logger) (*Server, er
 		s.grants = g
 	}
 	mux := http.NewServeMux()
+	if cfg.GitHub != nil {
+		if s.oauth == nil {
+			return nil, errors.New("GitHub authorization needs OAuth")
+		}
+		if cfg.OAuth.Settings.Server.DisableAuthorizationServer {
+			s.oauth.shutdown(context.Background())
+			return nil, errors.New("GitHub authorization needs the OAuth authorization server for browser identity verification")
+		}
+		if err := cfg.GitHub.Mount(mux, s.oauth.runtime, s.oauth.issuer, log); err != nil {
+			s.oauth.shutdown(context.Background())
+			return nil, fmt.Errorf("GitHub authorization: %w", err)
+		}
+	}
 	s.http = &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           traced(mux),
@@ -99,27 +123,12 @@ func New(cfg Config, mcpSrv *mcpserver.MCPServer, log *slog.Logger) (*Server, er
 		IdleTimeout: 120 * time.Second,
 	}
 	if err := s.routes(mux, cfg, mcpSrv); err != nil {
+		if s.oauth != nil {
+			s.oauth.shutdown(context.Background())
+		}
 		return nil, err
 	}
 	return s, nil
-}
-
-// readyz answers ready once the provider path answers (Config.Ready), and
-// not ready while draining.
-func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
-	switch {
-	case s.draining.Load():
-		http.Error(w, "draining", http.StatusServiceUnavailable)
-	case s.ready != nil && !s.ready():
-		http.Error(w, "waiting for the providers to answer", http.StatusServiceUnavailable)
-	default:
-		ok(w, r)
-	}
-}
-
-func ok(w http.ResponseWriter, _ *http.Request) {
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte("ok"))
 }
 
 // traced opens a server span per request, joined to an inbound traceparent,
@@ -167,7 +176,7 @@ func (s *Server) Run(ctx context.Context) error {
 	defer stopServing()
 	stopDrain := context.AfterFunc(ctx, func() {
 		defer stopServing()
-		s.draining.Store(true)
+		s.health.SetReady(false)
 		if s.drain == 0 {
 			return
 		}
@@ -189,7 +198,7 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 	s.log.Info("listening", "addr", s.http.Addr)
 	err := httpx.RunWithShutdown(serving, s.http, httpShutdownTimeout, shutdownContext, s.mcp.Shutdown)
-	s.draining.Store(true)
+	s.health.SetReady(false)
 	if err != nil {
 		err = errors.Join(err, s.http.Close())
 	}

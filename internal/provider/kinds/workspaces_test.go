@@ -21,9 +21,11 @@ import (
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
 
+	"github.com/giantswarm/mcp-oauth/handler"
+	oauthproviders "github.com/giantswarm/mcp-oauth/providers"
+
 	"github.com/giantswarm/workspace-manager/api/v1alpha1"
 	"github.com/giantswarm/workspace-manager/internal/api"
-	"github.com/giantswarm/workspace-manager/internal/identity"
 	"github.com/giantswarm/workspace-manager/internal/mirror"
 	"github.com/giantswarm/workspace-manager/internal/muster"
 	"github.com/giantswarm/workspace-manager/internal/provider"
@@ -95,8 +97,8 @@ func newToolsFixture(t *testing.T, kube *k8s.Clients) *toolsFixture {
 			},
 			Secrets: secretsOf{gh.Secrets(), backend.Secrets()},
 		},
-		member: identity.ContextWith(context.Background(), &identity.Identity{Subject: "alice", Email: "alice@acme.test", Groups: []string{"acme-devs"}}),
-		other:  identity.ContextWith(context.Background(), &identity.Identity{Subject: "bob", Email: "bob@umbrella.test", Groups: []string{"umbrella-devs"}}),
+		member: handler.ContextWithUserInfo(context.Background(), &oauthproviders.UserInfo{Issuer: "https://dex.example.test", ID: "alice", Email: "alice@acme.test", EmailVerified: true, Groups: []string{"acme-devs"}}),
+		other:  handler.ContextWithUserInfo(context.Background(), &oauthproviders.UserInfo{Issuer: "https://dex.example.test", ID: "bob", Email: "bob@umbrella.test", EmailVerified: true, Groups: []string{"umbrella-devs"}}),
 	}
 }
 
@@ -150,7 +152,7 @@ var platformSources = []any{
 // against the given API server.
 func workspaceToolsFlow(t *testing.T, f *toolsFixture) {
 	t.Run("list_workspaces names the caller's Organizations, with or without a workspace", func(t *testing.T) {
-		staff := identity.ContextWith(context.Background(), &identity.Identity{Subject: "sam", Email: "sam@staff.test", Groups: []string{"acme-devs", "umbrella-devs"}})
+		staff := handler.ContextWithUserInfo(context.Background(), &oauthproviders.UserInfo{Issuer: "https://dex.example.test", ID: "sam", Email: "sam@staff.test", EmailVerified: true, Groups: []string{"acme-devs", "umbrella-devs"}})
 		for _, c := range []struct {
 			ctx  context.Context
 			args map[string]any
@@ -484,7 +486,7 @@ func TestListOwners(t *testing.T) {
 	f.gh.Put(provider.Item{Owner: "alice", Name: "dotfiles", LastChange: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)})
 	f.gh.User("alice")
 	ghTok := f.gh.Person("acme/repo-001", "alice/dotfiles")
-	member := identity.ContextWithProviderToken(f.member, "github", ghTok)
+	member := muster.ContextWithProviderToken(f.member, "github", ghTok)
 	owners := func(ctx context.Context, instance string) api.OwnersResult {
 		return ok[api.OwnersResult](t, f.call(t, ctx, "list_owners", map[string]any{"organization": "acme", "provider": instance}))
 	}
@@ -499,13 +501,13 @@ func TestListOwners(t *testing.T) {
 	assert.Equal(t, []string{"github"}, ungranted.Apps)
 	assert.Contains(t, ungranted.SignIn, "core_auth_login app=github")
 
-	refusedGrant := owners(identity.ContextWithProviderToken(f.member, "github", "ghu_revoked"), "github")
+	refusedGrant := owners(muster.ContextWithProviderToken(f.member, "github", "ghu_revoked"), "github")
 	assert.Equal(t, muster.StatusGrantRequired, refusedGrant.Status, "a token the provider refuses is granted again")
 
 	refused(t, f.call(t, f.other, "list_owners", map[string]any{"organization": "acme", "provider": "github"}), "permission denied")
 	refused(t, f.call(t, member, "list_owners", map[string]any{"organization": "acme", "provider": "gitlab"}), `unknown provider "gitlab"`)
 
-	providers := ok[api.ProvidersResult](t, f.call(t, identity.ContextWithProviderToken(member, "code", "fake-revoked"), "list_providers", nil)).Providers
+	providers := ok[api.ProvidersResult](t, f.call(t, muster.ContextWithProviderToken(member, "code", "fake-revoked"), "list_providers", nil)).Providers
 	require.Len(t, providers, 2)
 	assert.Equal(t, api.ProviderStatus{Name: "github", Kind: "github", Host: strings.TrimPrefix(f.gh.URL, "http://"), Connected: true, Login: "login-" + ghTok}, providers[0], "signed in as")
 	assert.Equal(t, "code.fake.test", providers[1].Host)

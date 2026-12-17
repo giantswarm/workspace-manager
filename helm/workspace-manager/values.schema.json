@@ -83,6 +83,30 @@
         "gcpProject": {
             "type": "string"
         },
+        "githubOAuth": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "clientID": {
+                    "type": "string"
+                },
+                "clientSecretRef": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "key": {
+                            "type": "string"
+                        },
+                        "name": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "provider": {
+                    "type": "string"
+                }
+            }
+        },
         "global": {
             "type": "object",
             "description": "Global values shared between all subcharts and the platform.",
@@ -624,8 +648,45 @@
                                     "type": "string",
                                     "description": "Token storage (`OAUTH_STORAGE_BACKEND`). Memory loses every session on restart and is one replica's own (registered clients, sign-in state and tokens): a client that signs in to this server directly needs `replicaCount: 1`.",
                                     "enum": [
-                                        "memory"
+                                        "memory",
+                                        "valkey"
                                     ]
+                                },
+                                "valkey": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "address": {
+                                            "type": "string"
+                                        },
+                                        "keyPrefix": {
+                                            "type": "string"
+                                        },
+                                        "password": {
+                                            "type": "object",
+                                            "additionalProperties": false,
+                                            "properties": {
+                                                "secretKeyRef": {
+                                                    "type": "object",
+                                                    "additionalProperties": false,
+                                                    "properties": {
+                                                        "key": {
+                                                            "type": "string"
+                                                        },
+                                                        "name": {
+                                                            "type": "string"
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        "tls": {
+                                            "type": "boolean"
+                                        },
+                                        "username": {
+                                            "type": "string"
+                                        }
+                                    }
                                 }
                             }
                         },

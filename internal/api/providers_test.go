@@ -9,7 +9,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/giantswarm/workspace-manager/internal/identity"
+	"github.com/giantswarm/mcp-oauth/handler"
+	oauthproviders "github.com/giantswarm/mcp-oauth/providers"
+
 	"github.com/giantswarm/workspace-manager/internal/muster"
 	"github.com/giantswarm/workspace-manager/internal/provider"
 )
@@ -35,7 +37,7 @@ func TestListProviders(t *testing.T) {
 		Providers: []provider.Instance{{Name: "github", KindName: "github"}, {Name: "gitlab", KindName: "gitlab"}},
 		Grants:    muster.Grants{Apps: []string{"github", "gitlab"}},
 	}
-	alice := identity.ContextWith(context.Background(), &identity.Identity{Subject: "alice-sub", Email: "alice@example.com"})
+	alice := handler.ContextWithUserInfo(context.Background(), &oauthproviders.UserInfo{Issuer: "https://dex.example.test", ID: "alice-sub", Email: "alice@example.com", EmailVerified: true})
 
 	t.Run("listed alone", func(t *testing.T) {
 		out := NewMCPServer(cfg, "test").HandleMessage(alice, []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)).(mcp.JSONRPCResponse)
@@ -57,12 +59,12 @@ func TestListProviders(t *testing.T) {
 	}
 
 	t.Run("both granted in muster", func(t *testing.T) {
-		got := list(identity.ContextWithProviderToken(identity.ContextWithProviderToken(alice, "github", "ghu_alice"), "gitlab", "glpat_alice"))
+		got := list(muster.ContextWithProviderToken(muster.ContextWithProviderToken(alice, "github", "ghu_alice"), "gitlab", "glpat_alice"))
 		assert.Equal(t, []ProviderStatus{{Name: "github", Kind: "github", Connected: true}, {Name: "gitlab", Kind: "gitlab", Connected: true}}, got)
 	})
 
 	t.Run("one granted in muster", func(t *testing.T) {
-		got := list(identity.ContextWithProviderToken(alice, "github", "ghu_alice"))
+		got := list(muster.ContextWithProviderToken(alice, "github", "ghu_alice"))
 		require.Len(t, got, 2)
 		assert.Equal(t, ProviderStatus{Name: "github", Kind: "github", Connected: true}, got[0])
 		assert.False(t, got[1].Connected)

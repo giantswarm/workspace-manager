@@ -28,7 +28,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/giantswarm/workspace-manager/internal/api"
-	"github.com/giantswarm/workspace-manager/internal/identity"
 )
 
 // fakeIdP is a minimal OIDC issuer on https://localhost serving the discovery
@@ -128,7 +127,7 @@ func quiet() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)
 // validatedUser stands for what mcp-oauth leaves on the context once it has
 // validated a forwarded Dex id_token for the platform client.
 var validatedUser = &providers.UserInfo{
-	ID: "sub-admin", Email: "admin@lab.local", EmailVerified: true, Name: "Lab Admin", Groups: []string{"platform-admins"},
+	Issuer: "https://dex.example.test", ID: "sub-admin", Email: "admin@lab.local", EmailVerified: true, Name: "Lab Admin", Groups: []string{"platform-admins"},
 	TokenSource: providers.TokenSourceSSO,
 }
 
@@ -138,7 +137,7 @@ const validatedBearer = "dex-id-token" //nolint:gosec // G101: a placeholder the
 // validatedBearer is a validated forwarded id_token, anything else is refused.
 func afterValidation(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if bearerToken(r) != validatedBearer {
+		if r.Header.Get("Authorization") != "Bearer "+validatedBearer {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -153,42 +152,8 @@ func guardAfterValidation(s *Server, next http.Handler) http.Handler {
 	if s.grants != nil {
 		h = s.grants.protect(h)
 	}
-	h = afterValidation(s.oauth.attachIdentity(h))
+	h = afterValidation(h)
 	return h
-}
-
-// TestAttachIdentityForwardedIDToken is the platform path after validation:
-// muster forwarded the Dex id_token for the platform client and the request
-// carries the caller.
-func TestAttachIdentityForwardedIDToken(t *testing.T) {
-	o := &oauthRuntime{log: quiet()}
-	var seen struct {
-		id *identity.Identity
-		ok bool
-	}
-	h := o.attachIdentity(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		seen.id, seen.ok = identity.FromContext(r.Context())
-		w.WriteHeader(http.StatusNoContent)
-	}))
-
-	req := httptest.NewRequest(http.MethodGet, "/mcp", nil)
-	req.Header.Set("Authorization", "Bearer "+validatedBearer)
-	req = req.WithContext(handler.ContextWithUserInfo(req.Context(), validatedUser))
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
-	require.True(t, seen.ok, "the caller reaches the handler")
-	assert.Equal(t, "admin@lab.local", seen.id.Email)
-	assert.True(t, seen.id.EmailVerified, "the IdP's email_verified travels, for membership by email")
-	assert.Equal(t, "sub-admin", seen.id.Subject)
-	assert.Equal(t, []string{"platform-admins"}, seen.id.Groups)
-	assert.Equal(t, identity.SourceSSO, seen.id.Source)
-
-	seen.ok = false
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/mcp", nil))
-	assert.Equal(t, http.StatusUnauthorized, rec.Code, "no validated user, no caller")
-	assert.False(t, seen.ok)
 }
 
 // TestAttachDexTokenRefusesWithoutOne: a caller whose bearer yields no Dex
@@ -196,33 +161,13 @@ func TestAttachIdentityForwardedIDToken(t *testing.T) {
 func TestAttachDexTokenRefusesWithoutOne(t *testing.T) {
 	o := &oauthRuntime{log: quiet()}
 	reached := false
-	h := o.attachDexToken(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
+	h := o.requireDexIdentity(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
 	req := httptest.NewRequest(http.MethodGet, "/mcp", nil)
 	req = req.WithContext(handler.ContextWithUserInfo(req.Context(), validatedUser))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	assert.Equal(t, http.StatusUnauthorized, rec.Code)
-	assert.Contains(t, rec.Header().Get("WWW-Authenticate"), `error="invalid_token"`)
 	assert.False(t, reached)
-}
-
-func TestBearerToken(t *testing.T) {
-	for header, want := range map[string]string{
-		"Bearer abc":  "abc",
-		"bearer abc":  "abc",
-		"BEARER  abc": "abc",
-		"Basic abc":   "",
-		"abc":         "",
-		"":            "",
-	} {
-		req := httptest.NewRequest(http.MethodGet, "/mcp", nil)
-		req.Header.Set("Authorization", header)
-		assert.Equal(t, want, bearerToken(req), header)
-	}
-}
-
-func TestHeaderQuotedString(t *testing.T) {
-	assert.Equal(t, `aud [a b] vs [c]`, headerQuotedString(`aud ["a" b] vs [\c]`))
 }
 
 // TestMCPInitialize is the server as muster meets it: probes and the OAuth

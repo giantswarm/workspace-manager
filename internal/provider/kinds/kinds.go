@@ -19,3 +19,10 @@ func Registry(hc *http.Client) provider.Registry {
 		gitlab.KindName: gitlab.Factory(gitlab.Options{HTTP: hc}),
 	}
 }
+
+// SupportsPublicGitHubOAuth reports whether the GitHub.com OAuth client can
+// send its user tokens to this instance's configured endpoints.
+func SupportsPublicGitHubOAuth(instance provider.Instance) bool {
+	kind, ok := instance.Kind.(*github.Kind)
+	return ok && kind.UsesPublicEndpoints()
+}
