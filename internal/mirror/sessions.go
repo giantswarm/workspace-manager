@@ -87,9 +87,11 @@ func (s *Syncer) cleanSessions(c *Cleanup, prev *Manifest, now time.Time, ownerO
 		// The sync lays out sessions/: the runtime creates only a Session's
 		// own directory under it and refuses the mount when its parent is
 		// missing.
+		//nolint:gosec // G301 flags the group write access needed to rename session directories.
 		if err := os.MkdirAll(root, sessionsDirMode); err != nil {
 			return nil, fmt.Errorf("create sessions directory: %w", err)
 		}
+		//nolint:gosec // G302 applies file-mode limits to a directory the sync Pod's fsGroup needs to search and write.
 		if err := os.Chmod(root, sessionsDirMode); err != nil && !errors.Is(err, fs.ErrPermission) {
 			return nil, fmt.Errorf("set the mode of the sessions directory: %w", err)
 		}
