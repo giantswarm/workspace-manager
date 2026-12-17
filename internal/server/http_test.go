@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -50,14 +51,27 @@ func postMCP(t *testing.T, url, session, body string) *http.Response {
 func TestAnyReplicaAnswers(t *testing.T) {
 	a, b := newTestServer(t), newTestServer(t)
 
-	resp := postMCP(t, a.URL, "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}`)
-	require.Equal(t, http.StatusOK, resp.StatusCode)
-	require.Empty(t, resp.Header.Get("Mcp-Session-Id"))
-
-	resp = postMCP(t, b.URL, "", `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
-	assert.Equal(t, http.StatusAccepted, resp.StatusCode)
-	resp = postMCP(t, b.URL, "", `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	for _, version := range []string{"2025-11-25", "2025-06-18", "2025-03-26"} {
+		t.Run(version, func(t *testing.T) {
+			initialize := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":%q,"capabilities":{},"clientInfo":{"name":"t","version":"0"}}}`, version)
+			response := postMCP(t, a.URL, "", initialize)
+			require.Equal(t, http.StatusOK, response.StatusCode)
+			require.Empty(t, response.Header.Get("Mcp-Session-Id"))
+			body, err := io.ReadAll(response.Body)
+			require.NoError(t, err)
+			require.Contains(t, string(body), `"protocolVersion":"`+version+`"`)
+			response = postMCP(t, b.URL, "", `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+			require.Equal(t, http.StatusAccepted, response.StatusCode)
+			for _, endpoint := range []string{b.URL, a.URL} {
+				response = postMCP(t, endpoint, "", `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+				require.Equal(t, http.StatusOK, response.StatusCode)
+				body, err = io.ReadAll(response.Body)
+				require.NoError(t, err)
+				require.Contains(t, string(body), `"tools":`)
+				require.Empty(t, response.Header.Get("Mcp-Session-Id"))
+			}
+		})
+	}
 }
 
 // A browser on another origin is refused unless its origin is trusted
