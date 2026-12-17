@@ -153,7 +153,7 @@ port: {{ $port }}
 {{- end -}}
 
 {{- define "workspace-manager.sharedOAuth" -}}
-{{- if or .Values.oauth.authorizationServer.openIDProvider .Values.oauth.encryptionKey.secretKeyRef.name -}}
+{{- if and .Values.oauth.enabled .Values.oauth.authorizationServer.openIDProvider -}}
 true
 {{- end -}}
 {{- end -}}

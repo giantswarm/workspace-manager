@@ -191,3 +191,25 @@ tests:
           value:
             name: workspace-manager
             port: 9000
+
+  - it: applies the nested monitor settings over the deprecated settings
+    template: templates/servicemonitor.yaml
+    set:
+      serviceMonitor:
+        interval: 60s
+        labels:
+          observability.giantswarm.io/tenant: legacy
+      observability:
+        metrics:
+          serviceMonitor:
+            enabled: true
+            interval: 30s
+            labels:
+              observability.giantswarm.io/tenant: workspace
+    asserts:
+      - equal:
+          path: spec.endpoints[0].interval
+          value: 30s
+      - equal:
+          path: metadata.labels["observability.giantswarm.io/tenant"]
+          value: workspace

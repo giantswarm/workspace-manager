@@ -914,6 +914,11 @@
                         "port": {
                             "type": "integer",
                             "description": "Port of the metrics listener, apart from the MCP port so the OAuth guard never covers it."
+                        },
+                        "serviceMonitor": {
+                            "type": "object",
+                            "description": "ServiceMonitor settings from helm-mcp-lib. Explicit fields override the deprecated top-level settings.",
+                            "additionalProperties": true
                         }
                     }
                 },

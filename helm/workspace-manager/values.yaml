@@ -654,7 +654,10 @@ observability:
     # -- Port of the metrics listener, apart from the MCP port so the OAuth
     # guard never covers it.
     port: 9464
+    # -- ServiceMonitor settings from helm-mcp-lib. Explicit fields override the deprecated top-level settings.
+    serviceMonitor: {}  # @schema additionalProperties: true
 
+# Deprecated: use observability.metrics.serviceMonitor.
 serviceMonitor:
   # -- Render a ServiceMonitor for the `metrics` port. Also needs
   # `observability.metrics.enabled`.

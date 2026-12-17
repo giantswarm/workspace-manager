@@ -469,3 +469,30 @@ tests:
               items:
                 - key: encryption-key
                   path: encryption-key
+
+  - it: mounts an explicit key with the legacy OAuth settings
+    set:
+      oauth:
+        enabled: true
+        baseURL: https://workspace.example.com
+        existingSecret: legacy-dex
+        dex:
+          issuerURL: https://dex.example.com
+          clientID: workspace
+        encryptionKey:
+          secretKeyRef:
+            name: workspace-oauth-key
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OAUTH_ISSUER
+            value: https://workspace.example.com
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OAUTH_ENCRYPTION_KEY_FILE
+            value: /etc/workspace-manager/oauth-encryption/key
+      - equal:
+          path: spec.template.spec.volumes[?(@.name == "oauth-encryption")].secret.secretName
+          value: workspace-oauth-key
