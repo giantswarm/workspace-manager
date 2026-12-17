@@ -87,7 +87,6 @@ type Kind struct {
 	web   *url.URL
 	api   *url.URL
 	http  *http.Client
-	clock provider.Clock
 	log   *slog.Logger
 	cache *provider.ListingCache
 	langs *byActivity[string]
@@ -142,7 +141,7 @@ func New(v Values, o Options) (*Kind, error) {
 	}
 	client.Transport = rateLimitTransport{base: transport, clock: o.Clock}
 	return &Kind{
-		v: v, web: web, api: api, http: &client, clock: o.Clock, log: o.Logger,
+		v: v, web: web, api: api, http: &client, log: o.Logger,
 		cache: provider.NewListingCache(o.Clock), langs: newByActivity[string](), heads: newByActivity[time.Time](),
 	}, nil
 }
@@ -184,20 +183,20 @@ func (k *Kind) Owners(ctx context.Context, cred oauth2.TokenSource) ([]provider.
 	if err != nil {
 		return nil, err
 	}
+	reader, err := k.readerFor(cred)
+	if err != nil {
+		return nil, err
+	}
+	groups, err := reader.ListGroups(ctx, forgegitlab.GroupOptions{TopLevelOnly: true, MinAccessLevel: 10})
+	if err != nil {
+		return nil, fmt.Errorf("listing the owners: %w", mapCredentialRefusal(err))
+	}
+	slices.SortFunc(groups, func(a, b forgegitlab.Group) int {
+		return strings.Compare(a.FullPath, b.FullPath)
+	})
 	owners := []provider.Owner{{Name: user, Kind: provider.OwnerUser}}
-	q := url.Values{"top_level_only": {"true"}, "min_access_level": {"10"}, "per_page": {strconv.Itoa(perPage)}, "order_by": {"path"}}
-	for next := k.api.String() + "/groups?" + q.Encode(); next != ""; {
-		var groups []struct {
-			FullPath string `json:"full_path"`
-		}
-		header, err := k.getPage(ctx, cred, next, &groups)
-		if err != nil {
-			return nil, fmt.Errorf("listing the owners: %w", err)
-		}
-		for _, g := range groups {
-			owners = append(owners, provider.Owner{Name: g.FullPath, Kind: provider.OwnerGroup})
-		}
-		next = link(header.Get("Link"), "next")
+	for _, group := range groups {
+		owners = append(owners, provider.Owner{Name: group.FullPath, Kind: provider.OwnerGroup})
 	}
 	return owners, nil
 }
@@ -244,9 +243,12 @@ func (k *Kind) List(ctx context.Context, cred oauth2.TokenSource, owner string) 
 		return nil, err
 	}
 	return k.cache.Get(ctx, owner, func() ([]provider.Item, error) {
-		projects, err := k.listAs(ctx, cred, owner, true)
+		projects, found, err := k.listAs(ctx, cred, owner, true)
 		if err != nil {
 			return nil, err
+		}
+		if !found {
+			return nil, fmt.Errorf("listing %s: GitLab owner not found", owner)
 		}
 		return k.items(ctx, cred, owner, projects, true)
 	})
@@ -272,12 +274,8 @@ func (k *Kind) Readable(ctx context.Context, cred oauth2.TokenSource, owner stri
 		}
 		return k.items(ctx, cred, owner, named, false)
 	}
-	projects, err := k.listAs(ctx, cred, owner, false)
-	var se *statusError
-	switch {
-	case errors.As(err, &se) && se.status == http.StatusNotFound:
-		return nil, nil
-	case err != nil:
+	projects, found, err := k.listAs(ctx, cred, owner, false)
+	if err != nil || !found {
 		return nil, err
 	}
 	wanted := make(map[string]bool, len(names))
@@ -352,76 +350,29 @@ func checkOwner(owner string) error {
 // included and projects shared into the group left out: a group's, else, on
 // a 404, a user namespace's. Statistics (the repository size) are asked for
 // with the sync credential only, which may read them.
-func (k *Kind) listAs(ctx context.Context, cred oauth2.TokenSource, owner string, statistics bool) ([]project, error) {
-	q := url.Values{"per_page": {strconv.Itoa(perPage)}, "order_by": {"id"}, "sort": {"asc"}}
-	if statistics {
-		q.Set("statistics", "true")
-	}
-	gq := url.Values{"include_subgroups": {"true"}, "with_shared": {"false"}}
-	for key, vs := range q {
-		gq[key] = vs
-	}
-	projects, err := k.listPages(ctx, cred, owner, "/groups/"+url.PathEscape(owner)+"/projects?"+gq.Encode())
-	var se *statusError
-	if !errors.As(err, &se) || se.status != http.StatusNotFound {
-		return projects, err
-	}
-	return k.listPages(ctx, cred, owner, "/users/"+url.PathEscape(owner)+"/projects?"+q.Encode())
-}
-
-func (k *Kind) listPages(ctx context.Context, cred oauth2.TokenSource, owner, path string) ([]project, error) {
-	pages, err := k.getPages(ctx, cred, k.api.String()+path)
+func (k *Kind) listAs(ctx context.Context, cred oauth2.TokenSource, owner string, statistics bool) ([]project, bool, error) {
+	reader, err := k.readerFor(cred)
 	if err != nil {
-		return nil, fmt.Errorf("listing %s: %w", owner, err)
+		return nil, false, err
 	}
-	var out []project
-	for _, page := range pages {
-		for _, p := range page {
-			// An empty project has nothing to mirror; a project outside the
-			// owner's namespace is not the owner's.
-			if p.EmptyRepo || p.DefaultBranch == "" || !p.under(owner) {
-				continue
-			}
-			out = append(out, p)
+	projects, found, err := reader.ListGroupProjects(ctx, owner, forgegitlab.GroupProjectOptions{
+		IncludeSubgroups: true,
+		Statistics:       statistics,
+	})
+	if err == nil && !found {
+		projects, found, err = reader.ListUserProjects(ctx, owner, statistics)
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("listing %s: %w", owner, mapCredentialRefusal(err))
+	}
+	var visible []project
+	for _, record := range projects {
+		p := project(record)
+		if !p.EmptyRepo && p.DefaultBranch != "" && p.under(owner) {
+			visible = append(visible, p)
 		}
 	}
-	return out, nil
-}
-
-// getPages GETs every page of the listing at first, in order. The first
-// page's `Link` header names the last one: the pages between are fetched
-// concurrently, by their number. Without a last link (GitLab leaves it out
-// past 10,000 projects) the pages are followed one after the other.
-func (k *Kind) getPages(ctx context.Context, cred oauth2.TokenSource, first string) ([][]project, error) {
-	pages := make([][]project, 1)
-	header, err := k.getPage(ctx, cred, first, &pages[0])
-	if err != nil {
-		return nil, err
-	}
-	last, n := lastLink(header.Get("Link"))
-	if n == 0 {
-		for next := link(header.Get("Link"), "next"); next != ""; next = link(header.Get("Link"), "next") {
-			pages = append(pages, nil)
-			if header, err = k.getPage(ctx, cred, next, &pages[len(pages)-1]); err != nil {
-				return nil, err
-			}
-		}
-		return pages, nil
-	}
-	pages = slices.Grow(pages, n-1)[:n]
-	g, gctx := errgroup.WithContext(ctx)
-	g.SetLimit(projectLookups)
-	for i := 2; i <= n; i++ {
-		u := *last
-		q := u.Query()
-		q.Set("page", strconv.Itoa(i))
-		u.RawQuery = q.Encode()
-		g.Go(func() error {
-			_, err := k.getPage(gctx, cred, u.String(), &pages[i-1])
-			return err
-		})
-	}
-	return pages, g.Wait()
+	return visible, found, nil
 }
 
 // project is what the listing reads of a project; the repository size is in
@@ -456,8 +407,7 @@ func (p project) item(owner string) provider.Item {
 	return it
 }
 
-// projectLookups bounds the requests one call has in flight: the pages of a
-// listing, the projects asked for one by one, their languages and heads.
+// projectLookups bounds concurrent named project, language and head requests.
 const projectLookups = 8
 
 // perPage is a listing page's size, GitLab's largest, and the most names
@@ -599,31 +549,6 @@ func mapCredentialRefusal(err error) error {
 	return err
 }
 
-// getPage GETs one page and returns its header, which links the next.
-func (k *Kind) getPage(ctx context.Context, cred oauth2.TokenSource, u string, out any) (http.Header, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-	if err != nil {
-		return nil, err
-	}
-	if cred != nil {
-		tok, err := cred.Token()
-		if err != nil {
-			return nil, fmt.Errorf("credential: %w", err)
-		}
-		req.Header.Set("Authorization", "Bearer "+tok.AccessToken)
-	}
-	req.Header.Set("Accept", "application/json")
-	resp, err := k.http.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return nil, newStatusError(req, resp, k.clock.Now())
-	}
-	return resp.Header, json.NewDecoder(resp.Body).Decode(out)
-}
-
 // A rate limit (429) is waited out as GitLab says: `Retry-After`, else the
 // limit's `RateLimit-Reset`, else a minute. A wait beyond maxRateLimitWait,
 // or more than rateLimitRetries of them, fails the call with the limit
@@ -641,26 +566,20 @@ type rateLimitTransport struct {
 func (transport rateLimitTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	for attempt := 0; ; attempt++ {
 		resp, err := transport.base.RoundTrip(req)
-		if err != nil || resp.StatusCode != http.StatusTooManyRequests || attempt == rateLimitRetries {
+		if err != nil || resp.StatusCode != http.StatusTooManyRequests {
 			return resp, err
 		}
-		now := transport.clock.Now()
-		wait, _ := rateLimitWait(resp, now)
-		if wait > maxRateLimitWait {
-			return resp, nil
-		}
-		limited := newStatusError(req, resp, now)
+		wait := rateLimitWait(resp, transport.clock.Now())
+		limited := fmt.Errorf("%s %s: %d %s %s (rate limit resets in %s)", req.Method, req.URL.EscapedPath(),
+			resp.StatusCode, http.StatusText(resp.StatusCode), errorMessage(resp.Body), wait)
 		_ = resp.Body.Close()
+		if attempt == rateLimitRetries || wait > maxRateLimitWait {
+			return nil, limited
+		}
 		if err := transport.clock.Sleep(req.Context(), wait); err != nil {
 			return nil, fmt.Errorf("%w (while waiting out a rate limit: %w)", err, limited)
 		}
 	}
-}
-
-func newStatusError(req *http.Request, resp *http.Response, now time.Time) *statusError {
-	se := &statusError{method: req.Method, path: req.URL.EscapedPath(), status: resp.StatusCode, message: errorMessage(resp.Body)}
-	se.resetIn, se.limited = rateLimitWait(resp, now)
-	return se
 }
 
 // errorMessage reads GitLab's error answer: `{"message": …}` (a string or an
@@ -681,74 +600,13 @@ func errorMessage(body io.Reader) string {
 	return e.Error
 }
 
-// rateLimitWait reads a rate-limited answer's wait: false for any other
-// answer.
-func rateLimitWait(resp *http.Response, now time.Time) (time.Duration, bool) {
-	if resp.StatusCode != http.StatusTooManyRequests {
-		return 0, false
-	}
+func rateLimitWait(resp *http.Response, now time.Time) time.Duration {
 	if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil {
-		return time.Duration(s) * time.Second, true
+		return time.Duration(s) * time.Second
 	}
 	if reset, err := strconv.ParseInt(resp.Header.Get("RateLimit-Reset"), 10, 64); err == nil {
 		// A second past the reset, so the retry lands after it.
-		return max(time.Unix(reset, 0).Sub(now), 0) + time.Second, true
+		return max(time.Unix(reset, 0).Sub(now), 0) + time.Second
 	}
-	return time.Minute, true
-}
-
-// lastLink parses rel="last" from a Link header and its page number; zero
-// without one.
-func lastLink(header string) (*url.URL, int) {
-	u, err := url.Parse(link(header, "last"))
-	if err != nil || u.Host == "" {
-		return nil, 0
-	}
-	n, err := strconv.Atoi(u.Query().Get("page"))
-	if err != nil || n < 2 {
-		return nil, 0
-	}
-	return u, n
-}
-
-// link extracts the URL of rel from a Link header.
-func link(header, rel string) string {
-	for _, part := range strings.Split(header, ",") {
-		segs := strings.Split(part, ";")
-		if len(segs) < 2 {
-			continue
-		}
-		for _, s := range segs[1:] {
-			if strings.TrimSpace(s) == `rel="`+rel+`"` {
-				return strings.Trim(strings.TrimSpace(segs[0]), "<>")
-			}
-		}
-	}
-	return ""
-}
-
-// statusError is an API answer other than 200; a rate limit says when it
-// resets.
-type statusError struct {
-	method, path string
-	status       int
-	message      string
-	limited      bool
-	resetIn      time.Duration
-}
-
-// Unwrap makes a 401 an ErrCredentialRefused.
-func (e *statusError) Unwrap() error {
-	if e.status == http.StatusUnauthorized {
-		return provider.ErrCredentialRefused
-	}
-	return nil
-}
-
-func (e *statusError) Error() string {
-	s := fmt.Sprintf("%s %s: %d %s %s", e.method, e.path, e.status, http.StatusText(e.status), e.message)
-	if e.limited {
-		s += fmt.Sprintf(" (rate limit resets in %s)", e.resetIn)
-	}
-	return s
+	return time.Minute
 }

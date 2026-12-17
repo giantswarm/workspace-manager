@@ -382,9 +382,12 @@ func TestRefusedSyncToken(t *testing.T) {
 	s := gitlabtest.NewServer(t)
 	s.Put(provider.Item{Owner: "acme", Name: "api"})
 	k := instance(t, s)
-	_, err := k.List(context.Background(), oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "revoked"}), "acme")
+	_, err := k.List(t.Context(), oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "revoked"}), "acme")
 	require.ErrorIs(t, err, provider.ErrCredentialRefused)
-	assert.Contains(t, err.Error(), "listing acme: GET /api/v4/groups/acme/projects: 401 Unauthorized 401 Unauthorized")
+	authError, ok := errors.AsType[*forge.AuthError](err)
+	require.True(t, ok)
+	assert.Equal(t, http.StatusUnauthorized, authError.Status)
+	assert.Contains(t, err.Error(), "listing acme")
 }
 
 func TestRateLimits(t *testing.T) {
