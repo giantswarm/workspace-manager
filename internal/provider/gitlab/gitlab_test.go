@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -431,6 +433,35 @@ func TestRateLimits(t *testing.T) {
 		require.Error(t, err)
 		assert.Len(t, s.Clock.Slept(), 3)
 	})
+}
+
+func TestCommitThroughConfiguredAPIRetriesRateLimit(t *testing.T) {
+	stub := gitlabtest.NewServer(t)
+	date := stub.Clock.Now()
+	stub.Put(provider.Item{Owner: "acme", Name: "api", LastChange: date})
+	var commitRequests atomic.Int32
+	api := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if strings.Contains(request.URL.Path, "/repository/commits/") && commitRequests.Add(1) == 1 {
+			writer.Header().Set("Retry-After", "7")
+			writer.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		stub.Config.Handler.ServeHTTP(writer, request)
+	}))
+	t.Cleanup(api.Close)
+	kind, err := gitlab.New(gitlab.Values{
+		URL: stub.URL, APIURL: api.URL + "/api/v4",
+		Token: provider.SecretRef{Name: "gitlab-sync", Key: "token"},
+	}, gitlab.Options{Clock: stub.Clock})
+	require.NoError(t, err)
+	tokenSource := oauth2.StaticTokenSource(&oauth2.Token{AccessToken: stub.Person("acme/api")})
+
+	items, err := kind.Readable(t.Context(), tokenSource, "acme", []string{"api"})
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	require.True(t, date.Equal(items[0].LastChange))
+	require.Equal(t, int32(2), commitRequests.Load())
+	require.Equal(t, []time.Duration{7 * time.Second}, stub.Clock.Slept())
 }
 
 func TestSelfManaged(t *testing.T) {

@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	forgegitlab "github.com/giantswarm/gitops-commit/forge/gitlab"
 	"golang.org/x/oauth2"
 	"golang.org/x/sync/errgroup"
 
@@ -133,8 +134,14 @@ func New(v Values, o Options) (*Kind, error) {
 	if o.Logger == nil {
 		o.Logger = slog.Default()
 	}
+	client := *o.HTTP
+	transport := client.Transport
+	if transport == nil {
+		transport = http.DefaultTransport
+	}
+	client.Transport = rateLimitTransport{base: transport, clock: o.Clock}
 	return &Kind{
-		v: v, web: web, api: api, http: o.HTTP, clock: o.Clock, log: o.Logger,
+		v: v, web: web, api: api, http: &client, clock: o.Clock, log: o.Logger,
 		cache: provider.NewListingCache(o.Clock), langs: newByActivity[string](), heads: newByActivity[time.Time](),
 	}, nil
 }
@@ -516,6 +523,14 @@ func (c *byActivity[T]) failed(p project) (T, bool) {
 // leaves the item its last known date, or none, and the listing goes on; a
 // language that cannot be read fails it.
 func (k *Kind) items(ctx context.Context, cred oauth2.TokenSource, owner string, projects []project, withLanguage bool) ([]provider.Item, error) {
+	client := *k.http
+	if cred != nil {
+		client.Transport = &oauth2.Transport{Base: client.Transport, Source: cred}
+	}
+	reader, err := forgegitlab.NewWithAPI(k.web.String(), k.api.String(), &client)
+	if err != nil {
+		return nil, err
+	}
 	items := make([]provider.Item, len(projects))
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(projectLookups)
@@ -526,10 +541,8 @@ func (k *Kind) items(ctx context.Context, cred oauth2.TokenSource, owner string,
 			items[i].LastChange = head
 		} else {
 			g.Go(func() error {
-				var commit struct {
-					CommittedDate time.Time `json:"committed_date"`
-				}
-				if err := k.get(gctx, cred, id+"/repository/commits/"+url.PathEscape(p.DefaultBranch), &commit); err != nil {
+				commit, err := reader.ReadCommit(gctx, strconv.FormatInt(p.ID, 10), p.DefaultBranch)
+				if err != nil {
 					if gctx.Err() != nil {
 						return gctx.Err()
 					}
@@ -541,8 +554,8 @@ func (k *Kind) items(ctx context.Context, cred oauth2.TokenSource, owner string,
 					items[i].LastChange = last
 					return nil
 				}
-				k.heads.put(p, commit.CommittedDate)
-				items[i].LastChange = commit.CommittedDate
+				k.heads.put(p, commit.CommittedAt)
+				items[i].LastChange = commit.CommittedAt
 				return nil
 			})
 		}
@@ -598,7 +611,16 @@ func (k *Kind) getPage(ctx context.Context, cred oauth2.TokenSource, u string, o
 		}
 		req.Header.Set("Authorization", "Bearer "+tok.AccessToken)
 	}
-	return k.do(req, out)
+	req.Header.Set("Accept", "application/json")
+	resp, err := k.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return nil, newStatusError(req, resp, k.clock.Now())
+	}
+	return resp.Header, json.NewDecoder(resp.Body).Decode(out)
 }
 
 // A rate limit (429) is waited out as GitLab says: `Retry-After`, else the
@@ -610,34 +632,34 @@ const (
 	rateLimitRetries = 3
 )
 
-// do sends req (which carries no body, so it is sent again after a rate
-// limit's wait) and decodes a 200 answer into out.
-func (k *Kind) do(req *http.Request, out any) (http.Header, error) {
+type rateLimitTransport struct {
+	base  http.RoundTripper
+	clock provider.Clock
+}
+
+func (transport rateLimitTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	for attempt := 0; ; attempt++ {
-		header, err := k.once(req, out)
-		var se *statusError
-		if !errors.As(err, &se) || !se.limited || attempt == rateLimitRetries || se.resetIn > maxRateLimitWait {
-			return header, err
+		resp, err := transport.base.RoundTrip(req)
+		if err != nil || resp.StatusCode != http.StatusTooManyRequests || attempt == rateLimitRetries {
+			return resp, err
 		}
-		if err := k.clock.Sleep(req.Context(), se.resetIn); err != nil {
-			return nil, fmt.Errorf("%w (while waiting out a rate limit: %w)", err, se)
+		now := transport.clock.Now()
+		wait, _ := rateLimitWait(resp, now)
+		if wait > maxRateLimitWait {
+			return resp, nil
+		}
+		limited := newStatusError(req, resp, now)
+		_ = resp.Body.Close()
+		if err := transport.clock.Sleep(req.Context(), wait); err != nil {
+			return nil, fmt.Errorf("%w (while waiting out a rate limit: %w)", err, limited)
 		}
 	}
 }
 
-func (k *Kind) once(req *http.Request, out any) (http.Header, error) {
-	req.Header.Set("Accept", "application/json")
-	resp, err := k.http.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		se := &statusError{method: req.Method, path: req.URL.EscapedPath(), status: resp.StatusCode, message: errorMessage(resp.Body)}
-		se.resetIn, se.limited = rateLimitWait(resp, k.clock.Now())
-		return nil, se
-	}
-	return resp.Header, json.NewDecoder(resp.Body).Decode(out)
+func newStatusError(req *http.Request, resp *http.Response, now time.Time) *statusError {
+	se := &statusError{method: req.Method, path: req.URL.EscapedPath(), status: resp.StatusCode, message: errorMessage(resp.Body)}
+	se.resetIn, se.limited = rateLimitWait(resp, now)
+	return se
 }
 
 // errorMessage reads GitLab's error answer: `{"message": …}` (a string or an
