@@ -8,7 +8,10 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/pem"
+	"fmt"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -16,6 +19,13 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/baggage"
+	"go.opentelemetry.io/otel/propagation"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
+	"golang.org/x/oauth2"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -41,16 +51,62 @@ providers:
   - name: github
     kind: gitlab
 `), 0o600))
-	_, err := loadProviders(path)
+	_, err := loadProviders(path, nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), path)
 	assert.Contains(t, err.Error(), `provider "github": duplicate name`)
 }
 
 func TestLoadProvidersNone(t *testing.T) {
-	instances, err := loadProviders("")
+	instances, err := loadProviders("", nil)
 	require.NoError(t, err)
 	assert.Empty(t, instances)
+}
+
+func TestProviderAPIRequestCreatesClientSpanWithoutPropagatingContext(t *testing.T) {
+	propagator := otel.GetTextMapPropagator()
+	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(propagation.TraceContext{}, propagation.Baggage{}))
+	t.Cleanup(func() { otel.SetTextMapPropagator(propagator) })
+
+	requests := make(chan *http.Request, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		requests <- request
+		_, _ = w.Write([]byte(`{"login":"alice"}`))
+	}))
+	t.Cleanup(server.Close)
+	path := filepath.Join(t.TempDir(), "providers.yaml")
+	require.NoError(t, os.WriteFile(path, fmt.Appendf(nil, `
+providers:
+  - name: github
+    kind: github
+    values:
+      url: %s
+      app: {id: "1", privateKey: {name: app, key: private-key}}
+`, server.URL), 0o600))
+	instances, err := loadProviders(path, newProviderHTTPClient())
+	require.NoError(t, err)
+	require.Len(t, instances, 1)
+
+	recorder := tracetest.NewSpanRecorder()
+	tracerProvider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	metadata, err := baggage.Parse("tenant=example")
+	require.NoError(t, err)
+	ctx, parent := tracerProvider.Tracer("test").Start(baggage.ContextWithBaggage(t.Context(), metadata), "tool.authorize_workspace")
+	defer parent.End()
+	credential := oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "provider-token"})
+	person, err := instances[0].Person(ctx, credential)
+	require.NoError(t, err)
+	require.Equal(t, "alice", person)
+	require.Len(t, requests, 1)
+	request := <-requests
+	require.Equal(t, "/api/v3/user", request.URL.Path)
+	require.Equal(t, "Bearer provider-token", request.Header.Get("Authorization"))
+	require.Empty(t, request.Header.Get("Traceparent"))
+	require.Empty(t, request.Header.Get("Baggage"))
+	spans := recorder.Ended()
+	require.Len(t, spans, 1)
+	require.Equal(t, trace.SpanKindClient, spans[0].SpanKind())
+	require.Equal(t, parent.SpanContext().SpanID(), spans[0].Parent().SpanID())
 }
 
 // TestServeStorageClassFlag: --storage-class is empty by default (the

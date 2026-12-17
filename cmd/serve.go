@@ -19,6 +19,8 @@ import (
 	"github.com/giantswarm/mcp-toolkit/telemetry/tracing"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/propagation"
 	"golang.org/x/sync/errgroup"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -208,7 +210,8 @@ func runServe(ctx context.Context, o *serveOptions) error {
 	defer flush(ctx, "metrics", shutdownMetrics, log)
 
 	// A configuration error fails the start, before anything else is built.
-	providers, err := loadProviders(o.providersConfig)
+	providerHTTPClient := newProviderHTTPClient()
+	providers, err := loadProviders(o.providersConfig, providerHTTPClient)
 	if err != nil {
 		return err
 	}
@@ -278,7 +281,7 @@ func runServe(ctx context.Context, o *serveOptions) error {
 	}
 	// Readiness waits for the providers' first answer: a replica the Service
 	// sends a Session start to reaches them.
-	reach := &provider.Reach{Instances: providers, Wait: o.readyWait, Logger: log}
+	reach := &provider.Reach{Instances: providers, HTTP: providerHTTPClient, Wait: o.readyWait, Logger: log}
 	srvCfg := server.Config{Addr: o.listen, MCPPath: o.mcpPath, Ready: reach.Ready, Drain: o.drain, Origins: httpx.OriginPolicyFromEnv()}
 	issuer := ""
 	if o.oauthEnabled {
@@ -481,8 +484,15 @@ func workspaceGrants(ctx context.Context, o *serveOptions, issuer string, grants
 	return a, grant.JWKS(keys, log), nil
 }
 
-// loadProviders reads and validates the provider instances.
-func loadProviders(path string) ([]provider.Instance, error) {
+func newProviderHTTPClient() *http.Client {
+	return &http.Client{Transport: otelhttp.NewTransport(
+		http.DefaultTransport,
+		// Provider destinations can be outside the trace trust boundary.
+		otelhttp.WithPropagators(propagation.NewCompositeTextMapPropagator()),
+	)}
+}
+
+func loadProviders(path string, httpClient *http.Client) ([]provider.Instance, error) {
 	if path == "" {
 		return nil, nil
 	}
@@ -490,7 +500,7 @@ func loadProviders(path string) ([]provider.Instance, error) {
 	if err != nil {
 		return nil, fmt.Errorf("provider configuration: %w", err)
 	}
-	instances, err := kinds.Registry(nil).Load(data)
+	instances, err := kinds.Registry(httpClient).Load(data)
 	if err != nil {
 		return nil, fmt.Errorf("provider configuration %s:\n%w", path, err)
 	}
