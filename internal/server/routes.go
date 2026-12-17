@@ -35,6 +35,7 @@ func (s *Server) routes(mux *http.ServeMux, cfg Config, mcpSrv *mcpserver.MCPSer
 	// mcp-go reads a POST body whole before validating it (CVE-2026-108859):
 	// the bound keeps that read small.
 	mcpHandler := mcpserver.NewStreamableHTTPServer(mcpSrv,
+		mcpserver.WithStreamableHTTPServer(s.http),
 		mcpserver.WithEndpointPath(cfg.MCPPath),
 		mcpserver.WithStateLess(true),
 		mcpserver.WithAllowedHosts(cfg.Origins.AllowedHosts...),
@@ -44,6 +45,7 @@ func (s *Server) routes(mux *http.ServeMux, cfg Config, mcpSrv *mcpserver.MCPSer
 		return err
 	}
 	mux.Handle(cfg.MCPPath, http.MaxBytesHandler(protected, maxMCPBodyBytes))
+	s.mcp = mcpHandler
 	return nil
 }
 
