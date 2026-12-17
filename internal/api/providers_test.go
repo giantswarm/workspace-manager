@@ -33,7 +33,7 @@ func callTool(t *testing.T, ctx context.Context, cfg Config, name string, args m
 func TestListProviders(t *testing.T) {
 	cfg := Config{
 		Providers: []provider.Instance{{Name: "github", KindName: "github"}, {Name: "gitlab", KindName: "gitlab"}},
-		Grants:    muster.Grants{Apps: []string{"github", "gitlab"}, Server: "workspace-manager"},
+		Grants:    muster.Grants{Apps: []string{"github", "gitlab"}},
 	}
 	alice := identity.ContextWith(context.Background(), &identity.Identity{Subject: "alice-sub", Email: "alice@example.com"})
 
@@ -69,14 +69,4 @@ func TestListProviders(t *testing.T) {
 		assert.Equal(t, "grant the App of provider gitlab once in muster: core_auth_login app=gitlab", got[1].SignIn)
 	})
 
-	t.Run("pinned registration", func(t *testing.T) {
-		pinned := cfg
-		pinned.Grants = muster.Grants{Instance: "github", Server: "workspace-manager"}
-		res := callTool(t, alice, pinned, "list_providers", nil)
-		require.False(t, res.IsError)
-		got := res.StructuredContent.(ProvidersResult).Providers
-		require.Len(t, got, 2)
-		assert.Contains(t, got[0].SignIn, "core_auth_login server=workspace-manager")
-		assert.Contains(t, got[1].SignIn, "muster holds no grant for provider gitlab")
-	})
 }

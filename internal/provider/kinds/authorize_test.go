@@ -79,7 +79,7 @@ func (t authTokens) as(person string) context.Context {
 }
 
 // grants are the test's muster registration, receiving both instances' Apps.
-var grants = muster.Grants{Apps: []string{"github", "code"}, Server: "workspace-manager"}
+var grants = muster.Grants{Apps: []string{"github", "code"}}
 
 // person is a caller: the Dex subject, and the email the grant names them
 // by.
@@ -362,29 +362,6 @@ func TestAPersonWithoutAGrantIsToldToGrantInMuster(t *testing.T) {
 	assert.Equal(t, []string{"code", "github"}, res.Apps)
 }
 
-// A registration pinned to one instance's App names how to grant it, and
-// that muster holds no grant of the other; no grant_required, which only
-// Apps muster keeps answer.
-func TestAPinnedRegistrationNamesItsOneApp(t *testing.T) {
-	f := authSetup(t)
-	pinned := muster.Grants{Instance: "github", Server: "workspace-manager"}
-	a, err := authorize.New(authorize.Config{
-		Workspaces: f.workspaces, Core: f.core, Namespace: authNamespace, Instances: f.instances, Grants: pinned,
-		Signer: &grant.Signer{Keys: f.keys, Issuer: "https://wm.example.com", Audience: "kagent", TTL: 2 * time.Minute},
-		Broker: "workspace-manager", AgentNamespace: agentNamespace,
-	})
-	require.NoError(t, err)
-	res, err := a.Authorize(f.tokens.as("dave"), person("dave"), "otter")
-	require.NoError(t, err)
-	assert.Equal(t, authorize.ConnectRequired, res.Outcome)
-	assert.Equal(t, []authorize.Connect{
-		{Provider: "code", SignIn: "muster holds no grant for provider code: the workspace-manager's registration in muster names no App of it"},
-		{Provider: "github", SignIn: "grant the App of provider github once in muster: core_auth_login server=workspace-manager"},
-	}, res.Connect)
-	assert.Empty(t, res.Status)
-	assert.Empty(t, res.Apps)
-}
-
 func TestAWorkspaceNotSyncedYetIsRefused(t *testing.T) {
 	f := authSetup(t)
 	res, err := f.authorizer.Authorize(f.tokens.as("alice"), person("alice"), "fresh")
@@ -516,7 +493,7 @@ func TestALargeGitLabGroupIsCheckedInWhatTheWorkspaceSelects(t *testing.T) {
 		Core:           cs,
 		Namespace:      authNamespace,
 		Instances:      []provider.Instance{{Name: "gitlab", KindName: gitlab.KindName, Kind: glKind}},
-		Grants:         muster.Grants{Instance: "gitlab", Server: "workspace-manager"},
+		Grants:         muster.Grants{Apps: []string{"gitlab"}},
 		Signer:         &grant.Signer{Keys: keys, Issuer: "https://wm.example.com", Audience: "kagent", TTL: 2 * time.Minute},
 		Broker:         "workspace-manager",
 		AgentNamespace: agentNamespace,

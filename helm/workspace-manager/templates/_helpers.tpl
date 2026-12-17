@@ -1,68 +1,4 @@
 {{/*
-Expand the name of the chart.
-*/}}
-{{- define "workspace-manager.name" -}}
-{{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" }}
-{{- end }}
-
-{{/*
-Create a default fully qualified app name.
-*/}}
-{{- define "workspace-manager.fullname" -}}
-{{- if .Values.fullnameOverride }}
-{{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" }}
-{{- else }}
-{{- $name := default .Chart.Name .Values.nameOverride }}
-{{- if contains $name .Release.Name }}
-{{- .Release.Name | trunc 63 | trimSuffix "-" }}
-{{- else }}
-{{- printf "%s-%s" .Release.Name $name | trunc 63 | trimSuffix "-" }}
-{{- end }}
-{{- end }}
-{{- end }}
-
-{{/*
-Chart label value. A label value is at most 63 characters and begins and ends
-alphanumeric: the cut of a long version (a branch build's
-<version>-dev.<branch>.<date>.<time>.<sha>, or the <version>+<digest>
-helm-controller installs) can land on any run of ".", "_" (from "+") and "-",
-so the whole run is trimmed.
-*/}}
-{{- define "workspace-manager.chart" -}}
-{{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimAll "-._" }}
-{{- end }}
-
-{{/*
-Common labels.
-*/}}
-{{- define "workspace-manager.labels" -}}
-helm.sh/chart: {{ include "workspace-manager.chart" . | quote }}
-{{ include "workspace-manager.selectorLabels" . }}
-app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
-app.kubernetes.io/managed-by: {{ .Release.Service | quote }}
-application.giantswarm.io/team: {{ index .Chart.Annotations "io.giantswarm.application.team" | quote }}
-{{- end }}
-
-{{/*
-Selector labels.
-*/}}
-{{- define "workspace-manager.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "workspace-manager.name" . | quote }}
-app.kubernetes.io/instance: {{ .Release.Name | quote }}
-{{- end }}
-
-{{/*
-ServiceAccount name.
-*/}}
-{{- define "workspace-manager.serviceAccountName" -}}
-{{- if .Values.serviceAccount.create }}
-{{- default (include "workspace-manager.fullname" .) .Values.serviceAccount.name }}
-{{- else }}
-{{- default "default" .Values.serviceAccount.name }}
-{{- end }}
-{{- end }}
-
-{{/*
 The platform identity contract (global.identity), an empty dict when absent.
 */}}
 {{- define "workspace-manager.globalIdentity" -}}
@@ -76,7 +12,7 @@ else the chart-rendered one.
 */}}
 {{- define "workspace-manager.oauthSecretName" -}}
 {{- $g := include "workspace-manager.globalIdentity" . | fromJson -}}
-{{- .Values.oauth.existingSecret | default (dig "existingSecret" "" $g) | default (printf "%s-oauth" (include "workspace-manager.fullname" .)) }}
+{{- .Values.oauth.existingSecret | default (dig "existingSecret" "" $g) | default (printf "%s-oauth" (include "helm-mcp-lib.fullname" .)) }}
 {{- end }}
 
 {{/*
@@ -113,7 +49,7 @@ the deprecated key it replaces, else from global.identity:
 {{- $g := include "workspace-manager.globalIdentity" . | fromJson -}}
 {{- $domain := dig "domain" "" (.Values.global | default dict) -}}
 {{- $derived := "" -}}
-{{- if $domain }}{{ $derived = printf "https://%s.%s" (include "workspace-manager.fullname" .) $domain }}{{ end -}}
+{{- if $domain }}{{ $derived = printf "https://%s.%s" (include "helm-mcp-lib.fullname" .) $domain }}{{ end -}}
 {{- $r := dict "authorizationServer" $as.enabled "resource" $rs.resource "authorizationServers" $rs.authorizationServers -}}
 {{- $_ := set $r "issuer" (required "oauth.authorizationServer.issuer is required when oauth.enabled (or set global.domain)" ($as.issuer | default $o.baseURL | default $derived)) -}}
 {{- if $as.enabled -}}
@@ -213,5 +149,11 @@ empty for any other host; the endpoint's port, else the protocol's default
 {{- end -}}
 namespace: {{ $namespace | quote }}
 port: {{ $port }}
+{{- end -}}
+{{- end -}}
+
+{{- define "workspace-manager.sharedOAuth" -}}
+{{- if and .Values.oauth.enabled .Values.oauth.authorizationServer.openIDProvider -}}
+true
 {{- end -}}
 {{- end -}}

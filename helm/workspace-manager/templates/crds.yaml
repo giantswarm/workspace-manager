@@ -6,7 +6,7 @@ on uninstall, so removing the chart never deletes a workspace.
 */}}
 {{- range $path, $_ := .Files.Glob "files/crds/*.yaml" }}
 {{- $crd := $.Files.Get $path | fromYaml }}
-{{- $_ := set $crd.metadata "labels" (include "workspace-manager.labels" $ | fromYaml) }}
+{{- $_ := set $crd.metadata "labels" (include "helm-mcp-lib.labels" $ | fromYaml) }}
 {{- $_ := set $crd.metadata.annotations "helm.sh/resource-policy" "keep" }}
 ---
 {{ toYaml $crd }}

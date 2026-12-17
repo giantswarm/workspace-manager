@@ -291,63 +291,31 @@ func TestWorkspaceGrantsFailTheStart(t *testing.T) {
 	assert.ErrorContains(t, grants("workspace-manager-keys/grant", func(o *serveOptions) { o.grantAgentNamespace = "Not/A-Namespace" }), "no namespace name")
 }
 
-// TestMusterGrants: --muster-provider-apps names the configured instances
-// whose App muster attaches the person's token of; --muster-provider pins the
-// registration to one instance's App, beside them or alone; none of either
-// reads no token; an unknown instance fails the start.
 func TestMusterGrants(t *testing.T) {
 	providers := []provider.Instance{{Name: "github", KindName: "github"}, {Name: "gitlab", KindName: "gitlab"}}
-	o := &serveOptions{musterServer: "workspace-manager"}
+	o := &serveOptions{}
 
-	grants, pin, apps, err := musterGrants(o, providers)
+	grants, apps, err := musterGrants(o, providers)
 	require.NoError(t, err)
-	assert.Nil(t, pin, "no provider named, no pin")
 	assert.Nil(t, apps, "no Apps named, no grant headers read")
-	assert.Empty(t, grants.Instance)
+	assert.Empty(t, grants.Apps)
 
 	o.musterProviderApps = "github, gitlab"
-	grants, pin, apps, err = musterGrants(o, providers)
+	grants, apps, err = musterGrants(o, providers)
 	require.NoError(t, err)
-	assert.Nil(t, pin)
 	require.NotNil(t, apps)
 	assert.Equal(t, providers, apps.Apps)
-	assert.Equal(t, muster.Grants{Apps: []string{"github", "gitlab"}, Server: "workspace-manager"}, grants)
-
-	o.musterProvider = "github"
-	grants, pin, apps, err = musterGrants(o, providers)
-	require.NoError(t, err)
-	require.NotNil(t, pin, "the pin beside the Apps")
-	require.NotNil(t, apps)
-	assert.Equal(t, grants, pin.Grants)
-
-	o.musterProviderApps = ""
-	grants, pin, apps, err = musterGrants(o, providers)
-	require.NoError(t, err)
-	require.NotNil(t, pin)
-	assert.Nil(t, apps)
-	assert.Equal(t, muster.Grants{Instance: "github", Server: "workspace-manager"}, grants)
+	assert.Equal(t, muster.Grants{Apps: []string{"github", "gitlab"}}, grants)
 
 	o.musterProviderApps = "github,bitbucket"
-	_, _, _, err = musterGrants(o, providers)
+	_, _, err = musterGrants(o, providers)
 	assert.ErrorContains(t, err, `--muster-provider-apps names "bitbucket", no configured provider instance`)
-
-	o.musterProviderApps, o.musterProvider = "", "bitbucket"
-	_, _, _, err = musterGrants(o, providers)
-	assert.ErrorContains(t, err, `--muster-provider "bitbucket" names no configured provider instance`)
-
-	o.musterProvider, o.musterServer = "github", ""
-	_, _, _, err = musterGrants(o, providers)
-	assert.ErrorContains(t, err, "--muster-server")
 }
 
-// TestServeMusterFlags: the pin is off by default and the registration's
-// name is the chart's.
 func TestServeMusterFlags(t *testing.T) {
 	f := newServeCmd().Flags()
-	assert.Empty(t, f.Lookup("muster-provider").DefValue)
 	assert.Empty(t, f.Lookup("muster-provider-apps").DefValue)
-	assert.Equal(t, "workspace-manager", f.Lookup("muster-server").DefValue)
-	for _, gone := range []string{"signin-keys-secret", "signin-current-key", "token-exchange-client-id", "token-exchange-client-secret"} {
+	for _, gone := range []string{"muster-provider", "muster-server", "signin-keys-secret", "signin-current-key", "token-exchange-client-id", "token-exchange-client-secret"} {
 		assert.Nil(t, f.Lookup(gone), gone)
 	}
 }

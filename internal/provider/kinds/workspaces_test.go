@@ -480,7 +480,7 @@ func TestListOwners(t *testing.T) {
 	scheme := runtime.NewScheme()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme, map[schema.GroupVersionResource]string{v1alpha1.WorkspaceResource: "WorkspaceList"})
 	f := newToolsFixture(t, &k8s.Clients{Dynamic: dyn, Clientset: k8sfake.NewClientset()})
-	f.cfg.Grants = muster.Grants{Apps: []string{"github", "code"}, Server: "workspace-manager"}
+	f.cfg.Grants = muster.Grants{Apps: []string{"github", "code"}}
 	f.gh.Put(provider.Item{Owner: "alice", Name: "dotfiles", LastChange: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)})
 	f.gh.User("alice")
 	ghTok := f.gh.Person("acme/repo-001", "alice/dotfiles")

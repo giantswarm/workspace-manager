@@ -53,12 +53,16 @@ HELM_UNITTEST_VERSION := 1.0.3
 helm-test: helm-lint helm-unittest ## Run every chart check (what the chart-test CI job runs).
 
 .PHONY: helm-lint
-helm-lint: ## Lint the chart.
+helm-lint: helm-dependencies ## Lint the chart.
 	helm lint helm/workspace-manager
 
 .PHONY: helm-unittest
-helm-unittest: helm-plugin-unittest ## Run the helm-unittest suites in helm/workspace-manager/tests/.
+helm-unittest: helm-dependencies helm-plugin-unittest ## Run the helm-unittest suites in helm/workspace-manager/tests/.
 	helm unittest helm/workspace-manager
+
+.PHONY: helm-dependencies
+helm-dependencies:
+	helm dependency build --skip-refresh helm/workspace-manager
 
 .PHONY: helm-plugin-unittest
 helm-plugin-unittest:

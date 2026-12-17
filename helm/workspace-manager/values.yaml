@@ -287,14 +287,17 @@ oauth:
   # caller's identity and Dex token, from which the caller's Organization is
   # checked. muster forwards the session's Dex id_token (its MCPServer
   # registration with `auth.forwardToken`, beside the person's App tokens of
-  # `muster.mcpServer.auth.providerApps`, or in `X-Muster-Id-Token` beside
-  # the person's App token when pinned to a provider's App,
-  # `muster.mcpServer.auth.provider`); it is validated against Dex's JWKS when
+  # `muster.mcpServer.auth.providerApps`); it is validated against Dex's JWKS when
   # its issuer and audience are trusted (`resourceServer.trustedIssuers`, or
   # the deprecated `trustedAudiences`). Off: no caller, so nothing that needs
   # an Organization works; only for a server nothing but a trusted proxy can
   # reach.
   enabled: false
+  # -- This server's own encryption key.
+  encryptionKey:
+    secretKeyRef:
+      name: ""
+      key: encryption-key
   # The protected resource: which tokens are accepted (mcp-oauth's values
   # layout for MCP servers).
   resourceServer:
@@ -336,6 +339,8 @@ oauth:
     # Empty uses the deprecated `oauth.baseURL`, else
     # `https://<fullname>.<global.domain>`.
     issuer: ""
+    # -- OpenID Provider configuration from helm-mcp-lib. An empty map uses the compatibility settings below.
+    openIDProvider: {}  # @schema additionalProperties: true
     upstream:
       # -- The OpenID Provider people sign in with (`OAUTH_PROVIDER`): only
       # `dex`, since the caller's Organization is checked from Dex's ID
@@ -497,57 +502,8 @@ muster:
       # (`forwardToken`). They are the person's tokens in
       # `authorize_workspace` and `list_providers`, GitHub and GitLab side by
       # side; a missing one is answered with its App's sign-in link. Needs
-      # `oauth.enabled`; replaces `provider`, beside which it may stand while
-      # an installation moves to Apps.
+      # `oauth.enabled`.
       providerApps: []  # @schema item: string
-      # -- The provider instance (a `providers` name) whose App muster pins
-      # this registration to: the person grants that App once in muster
-      # (one grant per App per person), and muster attaches the person's App
-      # token to every call, with `forwardIdentity` the Dex ID token beside
-      # it in `X-Muster-Id-Token`. It is the person's token for that
-      # provider in `authorize_workspace` and `list_providers`; a person who
-      # has not granted it gets muster's sign-in link instead of a tool's
-      # answer. The single-provider predecessor of `providerApps`. Empty: the
-      # registration is unpinned (`forwardToken`). Needs `oauth.enabled` and
-      # `authorizationServer`.
-      provider: ""
-      authorizationServer:
-        # -- The issuer identity the person's grant is filed under: the
-        # provider App's own (`https://github.com/apps/<installation>-agents`
-        # on GitHub), so the login App's grant stays separate. Required with
-        # `provider`.
-        issuer: ""
-        # -- The issuer the provider puts in the RFC 9207 `iss` parameter of
-        # its authorization response, `https://github.com/login/oauth` for
-        # every GitHub App. Empty omits the field.
-        expectedIssuer: https://github.com/login/oauth
-        # -- The provider's authorize endpoint (GitHub publishes no discovery
-        # document).
-        authorizationEndpoint: https://github.com/login/oauth/authorize
-        # -- The provider's token endpoint.
-        tokenEndpoint: https://github.com/login/oauth/access_token
-        # -- The provider's RFC 7009 revocation endpoint: a person's
-        # disconnect in muster (`core_auth_logout`) revokes their grant there,
-        # so the provider stops honouring the tokens and the next sign-in asks
-        # for consent again (`https://<gitlab>/oauth/revoke` on GitLab; muster
-        # 5.47.0 or newer). Empty omits the field: GitHub has no RFC 7009
-        # endpoint, and the grant stays valid there until it expires.
-        revocationEndpoint: ""
-        # -- The OAuth `scope` parameter, only for an authorization server
-        # that needs one; empty for a GitHub App, whose permissions are the
-        # App's. Empty omits the field.
-        scopes: ""
-        clientCredentialsSecretRef:
-          # -- Secret with the App's OAuth client under `client-id` and
-          # `client-secret`, which muster reads; the chart never renders
-          # it. Required with `provider`.
-          name: ""
-          # -- Namespace of that Secret; empty is the release namespace.
-          namespace: ""
-        # -- `subject`: the grant belongs to the person, not to one login
-        # session.
-        grantScope: subject
-
 networkPolicy:
   # -- Create a Kubernetes NetworkPolicy for the pod (off when an umbrella
   # chart renders the policies).
@@ -698,7 +654,10 @@ observability:
     # -- Port of the metrics listener, apart from the MCP port so the OAuth
     # guard never covers it.
     port: 9464
+    # -- ServiceMonitor settings from helm-mcp-lib. Explicit fields override the deprecated top-level settings.
+    serviceMonitor: {}  # @schema additionalProperties: true
 
+# Deprecated: use observability.metrics.serviceMonitor.
 serviceMonitor:
   # -- Render a ServiceMonitor for the `metrics` port. Also needs
   # `observability.metrics.enabled`.
@@ -727,3 +686,6 @@ nodeSelector: {}  # @schema additionalProperties: true
 tolerations: []  # @schema item: object ; itemProperties: {key: {type: string}, operator: {type: string}, value: {type: string}, effect: {type: string}, tolerationSeconds: {type: integer}}
 # -- Affinity.
 affinity: {}  # @schema additionalProperties: true
+
+# Internal Helm library dependency.
+helm-mcp-lib: {}  # @schema additionalProperties: true
