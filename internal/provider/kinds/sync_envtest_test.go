@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/giantswarm/mcp-toolkit/k8s"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	batchv1 "k8s.io/api/batch/v1"
@@ -20,8 +21,6 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/client-go/dynamic"
-	"k8s.io/client-go/kubernetes"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
@@ -75,18 +74,17 @@ func TestSyncCycleEnvtest(t *testing.T) {
 	cfg, err := env.Start()
 	require.NoError(t, err, "envtest needs KUBEBUILDER_ASSETS (make test-envtest sets it)")
 	t.Cleanup(func() { _ = env.Stop() })
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
-	core, err := kubernetes.NewForConfig(cfg)
+	clients, err := k8s.NewClients(cfg)
 	require.NoError(t, err)
+	core, dyn := clients.Clientset, clients.Dynamic
 	_, err = core.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: wsNamespace}}, metav1.CreateOptions{})
 	require.NoError(t, err)
 	_, err = core.StorageV1().StorageClasses().Create(ctx, &storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: syncClass},
 		Provisioner: "file.csi.azure.com", AllowVolumeExpansion: ptr.To(true)}, metav1.CreateOptions{})
 	require.NoError(t, err)
-	dyn, err := dynamic.NewForConfig(cfg)
-	require.NoError(t, err)
-	f := newToolsFixture(t, kubeClients{dyn: dyn, core: core})
+	f := newToolsFixture(t, clients)
 
 	clock := &stoppedClock{now: syncNow}
 	ctl := controller.New(controller.Config{
