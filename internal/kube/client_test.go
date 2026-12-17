@@ -2,7 +2,6 @@ package kube
 
 import (
 	"bytes"
-	"context"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -37,19 +36,20 @@ func TestNewReadsTheKubeconfigAndContext(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "kubeconfig")
 	require.NoError(t, os.WriteFile(path, []byte(kubeconfig), 0o600))
 
-	cfg, err := restConfig(Config{Kubeconfig: path})
+	t.Setenv("KUBECONFIG", path)
+	cfg, err := New(Config{})
 	require.NoError(t, err)
-	assert.Equal(t, "https://lab.example.test:6443", cfg.Host)
+	assert.Equal(t, "lab.example.test:6443", cfg.Clientset.CoreV1().RESTClient().Get().URL().Host)
 
-	cfg, err = restConfig(Config{Kubeconfig: path, Context: "other"})
+	cfg, err = New(Config{Kubeconfig: path, Context: "other"})
 	require.NoError(t, err)
-	assert.Equal(t, "https://other.example.test:6443", cfg.Host, "the context override wins")
+	assert.Equal(t, "other.example.test:6443", cfg.Clientset.CoreV1().RESTClient().Get().URL().Host, "the context override wins")
 
 	c, err := New(Config{Kubeconfig: path})
 	require.NoError(t, err)
-	assert.NotNil(t, c.Dynamic())
-	assert.NotNil(t, c.Typed())
-	assert.NotNil(t, c.Discovery())
+	assert.NotNil(t, c.Dynamic)
+	assert.NotNil(t, c.Clientset)
+	assert.NotNil(t, c.Discovery)
 }
 
 func TestNewFailsWithoutAnyCluster(t *testing.T) {
@@ -70,7 +70,7 @@ func TestTheDefaultBudgetLeavesRoomForAToolCallBehindACycle(t *testing.T) {
 		require.True(t, limiter.TryAccept(), "the cycle's requests fit the burst")
 	}
 	start := time.Now()
-	require.NoError(t, limiter.Wait(context.Background()))
+	require.NoError(t, limiter.Wait(t.Context()))
 	assert.Less(t, time.Since(start), throttledAfter, "the tool call's request does not wait")
 
 	clientGo := newRateLimiter(Config{QPS: 5, Burst: 10})
@@ -78,7 +78,7 @@ func TestTheDefaultBudgetLeavesRoomForAToolCallBehindACycle(t *testing.T) {
 		clientGo.TryAccept()
 	}
 	start = time.Now()
-	require.NoError(t, clientGo.Wait(context.Background()))
+	require.NoError(t, clientGo.Wait(t.Context()))
 	assert.GreaterOrEqual(t, time.Since(start), 150*time.Millisecond, "at 5 per second the next request waits for a token")
 }
 
@@ -86,9 +86,9 @@ func TestARequestThatWaitedForTheBudgetIsLogged(t *testing.T) {
 	var logged bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	limiter := newRateLimiter(Config{QPS: 10, Burst: 1, Logger: log})
-	require.NoError(t, limiter.Wait(context.Background()))
+	require.NoError(t, limiter.Wait(t.Context()))
 	assert.Empty(t, logged.String(), "the burst's request does not wait")
-	require.NoError(t, limiter.Wait(context.Background()))
+	require.NoError(t, limiter.Wait(t.Context()))
 	assert.Contains(t, logged.String(), "kubernetes request waited for the client's budget")
 	assert.Contains(t, logged.String(), "qps=10")
 }

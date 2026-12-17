@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/giantswarm/mcp-toolkit/k8s"
 	"github.com/spf13/cobra"
 
 	"github.com/giantswarm/workspace-manager/internal/kube"
@@ -88,7 +89,7 @@ func runSync(ctx context.Context, o *syncOptions) error {
 		return runOwner(o, sel)
 	}
 	// A result that cannot be written is found out before any fetch.
-	var clients *kube.Clients
+	var clients *k8s.Clients
 	if o.resultConfigMap != "" {
 		if clients, err = kube.New(o.kube.config()); err != nil {
 			return fmt.Errorf("the result ConfigMap needs Kubernetes access: %w", err)
@@ -115,7 +116,7 @@ func runSync(ctx context.Context, o *syncOptions) error {
 		if clients != nil {
 			// The error goes beside the previous manifest, which stays: the
 			// controller reports it as the cycle's failure.
-			if werr := kube.MergeConfigMap(context.WithoutCancel(ctx), clients.Typed(), o.namespace, o.resultConfigMap, map[string]string{mirror.ErrorKey: err.Error()}); werr != nil {
+			if werr := kube.MergeConfigMap(context.WithoutCancel(ctx), clients.Clientset, o.namespace, o.resultConfigMap, map[string]string{mirror.ErrorKey: err.Error()}); werr != nil {
 				log.Warn("sync error not written as the Job's result", "configmap", o.namespace+"/"+o.resultConfigMap, "error", werr)
 			}
 		}
@@ -132,7 +133,7 @@ func runSync(ctx context.Context, o *syncOptions) error {
 		}
 		// Replaces the data, so a previous run's error and removals go.
 		data := map[string]string{mirror.ManifestFile: string(raw), mirror.RemovedKey: string(removed)}
-		if err := kube.WriteConfigMap(ctx, clients.Typed(), o.namespace, o.resultConfigMap, data); err != nil {
+		if err := kube.WriteConfigMap(ctx, clients.Clientset, o.namespace, o.resultConfigMap, data); err != nil {
 			return err
 		}
 		log.Info("manifest written as the Job's result", "configmap", o.namespace+"/"+o.resultConfigMap)
