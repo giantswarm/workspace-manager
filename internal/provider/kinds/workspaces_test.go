@@ -18,10 +18,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/client-go/discovery"
-	"k8s.io/client-go/dynamic"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
-	"k8s.io/client-go/kubernetes"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
 
 	"github.com/giantswarm/workspace-manager/api/v1alpha1"
@@ -37,16 +34,6 @@ import (
 )
 
 const wsNamespace = "kagent"
-
-// kubeClients is a kube.Client over given clients.
-type kubeClients struct {
-	dyn  dynamic.Interface
-	core kubernetes.Interface
-}
-
-func (k kubeClients) Dynamic() dynamic.Interface              { return k.dyn }
-func (k kubeClients) Typed() kubernetes.Interface             { return k.core }
-func (k kubeClients) Discovery() discovery.DiscoveryInterface { return nil }
 
 // secretsOf reads a ref from the first of several Secrets that has it.
 type secretsOf []provider.Secrets
@@ -72,7 +59,7 @@ type toolsFixture struct {
 	other  context.Context
 }
 
-func newToolsFixture(t *testing.T, kube kubeClients) *toolsFixture {
+func newToolsFixture(t *testing.T, kube *k8s.Clients) *toolsFixture {
 	t.Helper()
 	gh := githubtest.NewServer(t)
 	pushed := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
@@ -196,7 +183,7 @@ func workspaceToolsFlow(t *testing.T, f *toolsFixture) {
 
 		got := ok[api.WorkspaceDetail](t, f.call(t, f.member, "get_workspace", map[string]any{"workspace": "platform"}))
 		assert.Equal(t, created.ResourceVersion, got.Workspace.ResourceVersion)
-		stored, err := f.cfg.Kube.Dynamic().Resource(v1alpha1.WorkspaceResource).Namespace(wsNamespace).Get(context.Background(), "platform", metav1.GetOptions{})
+		stored, err := f.cfg.Kube.Dynamic.Resource(v1alpha1.WorkspaceResource).Namespace(wsNamespace).Get(context.Background(), "platform", metav1.GetOptions{})
 		require.NoError(t, err)
 		assert.Equal(t, k8s.ETag(stored), got.Workspace.ETag, "get_workspace's etag is the Workspace object's")
 		for _, w := range listed.Workspaces {
@@ -311,7 +298,7 @@ func TestWorkspaceTools(t *testing.T) {
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme,
 		map[schema.GroupVersionResource]string{v1alpha1.WorkspaceResource: "WorkspaceList"}, synced)
 	core := k8sfake.NewClientset(syncedObjects(t)...)
-	f := newToolsFixture(t, kubeClients{dyn: dyn, core: core})
+	f := newToolsFixture(t, &k8s.Clients{Dynamic: dyn, Clientset: core})
 
 	workspaceToolsFlow(t, f)
 
@@ -380,7 +367,7 @@ func TestWorkspaceTools(t *testing.T) {
 func TestListRepositories(t *testing.T) {
 	scheme := runtime.NewScheme()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme, map[schema.GroupVersionResource]string{v1alpha1.WorkspaceResource: "WorkspaceList"})
-	f := newToolsFixture(t, kubeClients{dyn: dyn, core: k8sfake.NewClientset()})
+	f := newToolsFixture(t, &k8s.Clients{Dynamic: dyn, Clientset: k8sfake.NewClientset()})
 	list := func(args map[string]any) api.RepositoriesResult {
 		args["organization"], args["provider"], args["owner"] = "acme", "github", "acme"
 		return ok[api.RepositoriesResult](t, f.call(t, f.member, "list_repositories", args))
@@ -492,7 +479,7 @@ func syncedObjects(t *testing.T) []runtime.Object {
 func TestListOwners(t *testing.T) {
 	scheme := runtime.NewScheme()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme, map[schema.GroupVersionResource]string{v1alpha1.WorkspaceResource: "WorkspaceList"})
-	f := newToolsFixture(t, kubeClients{dyn: dyn, core: k8sfake.NewClientset()})
+	f := newToolsFixture(t, &k8s.Clients{Dynamic: dyn, Clientset: k8sfake.NewClientset()})
 	f.cfg.Grants = muster.Grants{Apps: []string{"github", "code"}}
 	f.gh.Put(provider.Item{Owner: "alice", Name: "dotfiles", LastChange: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)})
 	f.gh.User("alice")

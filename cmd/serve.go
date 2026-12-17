@@ -25,6 +25,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 
+	"github.com/giantswarm/mcp-toolkit/k8s"
+
 	"github.com/giantswarm/workspace-manager/internal/api"
 	"github.com/giantswarm/workspace-manager/internal/authorize"
 	"github.com/giantswarm/workspace-manager/internal/controller"
@@ -231,10 +233,10 @@ func runServe(ctx context.Context, o *serveOptions) error {
 	}
 	// A CRD that prunes the status the controller records a running sync
 	// Job in would have it start sync Jobs without end: refuse it at once.
-	if err := controller.CheckCRD(ctx, clients.Dynamic()); err != nil {
+	if err := controller.CheckCRD(ctx, clients.Dynamic); err != nil {
 		return err
 	}
-	ctlCfg.Dynamic, ctlCfg.Core, ctlCfg.Logger = clients.Dynamic(), clients.Typed(), log
+	ctlCfg.Dynamic, ctlCfg.Core, ctlCfg.Logger = clients.Dynamic, clients.Clientset, log
 	// The controller claims each Workspace's volume; without a class it
 	// claims none and says so in every Workspace's condition.
 	if o.storageClass == "" {
@@ -246,10 +248,10 @@ func runServe(ctx context.Context, o *serveOptions) error {
 	if o.managerNamespace != "" {
 		// The person's token is muster's grant: no sign-in an earlier
 		// version stored stays in the cluster.
-		if err := kube.PurgeSignIns(ctx, clients.Typed(), o.managerNamespace); err != nil {
+		if err := kube.PurgeSignIns(ctx, clients.Clientset, o.managerNamespace); err != nil {
 			return err
 		}
-		secrets := kube.Secrets{Client: clients.Typed(), Namespace: o.managerNamespace}
+		secrets := kube.Secrets{Client: clients.Clientset, Namespace: o.managerNamespace}
 		ctlCfg.Secrets = secrets
 		ctlCfg.Listings = workspace.NewListings(providers, secrets)
 	} else if len(providers) > 0 {
@@ -292,7 +294,7 @@ func runServe(ctx context.Context, o *serveOptions) error {
 	if o.managerNamespace != "" {
 		// The provider instances' Secrets: their sync credentials list an
 		// owner's repositories for list_repositories and preview_workspace.
-		apiCfg.Secrets = kube.Secrets{Client: clients.Typed(), Namespace: o.managerNamespace}
+		apiCfg.Secrets = kube.Secrets{Client: clients.Clientset, Namespace: o.managerNamespace}
 	} else if len(providers) > 0 {
 		log.Warn("list_repositories and preview_workspace are off: they read the providers' Secrets in --manager-namespace (POD_NAMESPACE)")
 	}
@@ -425,7 +427,7 @@ func (o *serveOptions) controllerConfig() (controller.Config, error) {
 // workspaceGrants builds authorize_workspace and the grant's JWKS, the grant
 // issued by this server's public URL, issuer. The signing key is read now, so a missing or
 // unusable key fails the start instead of the first grant.
-func workspaceGrants(ctx context.Context, o *serveOptions, issuer string, grants muster.Grants, clients kube.Client, orgs workspace.Organizations,
+func workspaceGrants(ctx context.Context, o *serveOptions, issuer string, grants muster.Grants, clients *k8s.Clients, orgs workspace.Organizations,
 	providers []provider.Instance, log *slog.Logger,
 ) (*authorize.Authorizer, http.Handler, error) {
 	name, key, ok := strings.Cut(o.grantSigningKey, "/")
@@ -435,7 +437,7 @@ func workspaceGrants(ctx context.Context, o *serveOptions, issuer string, grants
 	if o.grantTTL <= 0 {
 		return nil, nil, fmt.Errorf("--grant-ttl must be positive, got %s", o.grantTTL)
 	}
-	keys := &grant.KeySource{Client: clients.Typed(), Namespace: o.managerNamespace, Secret: name, Key: key}
+	keys := &grant.KeySource{Client: clients.Clientset, Namespace: o.managerNamespace, Secret: name, Key: key}
 	k, err := keys.Keys(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -445,8 +447,8 @@ func workspaceGrants(ctx context.Context, o *serveOptions, issuer string, grants
 		names[i] = p.Name
 	}
 	a, err := authorize.New(authorize.Config{
-		Workspaces:     workspace.NewStore(clients.Dynamic(), o.namespace, orgs, names),
-		Core:           clients.Typed(),
+		Workspaces:     workspace.NewStore(clients.Dynamic, o.namespace, orgs, names),
+		Core:           clients.Clientset,
 		Namespace:      o.namespace,
 		Instances:      providers,
 		Grants:         grants,

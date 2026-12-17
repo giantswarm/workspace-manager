@@ -8,29 +8,19 @@ import (
 
 	"github.com/giantswarm/mcp-toolkit/tooldesc"
 
+	"github.com/giantswarm/mcp-toolkit/k8s"
 	tooldescmcpgo "github.com/giantswarm/mcp-toolkit/tooldesc/mcpgo"
 	"github.com/giantswarm/mcp-toolkit/tooldesc/tooldesctest"
 	"github.com/mark3labs/mcp-go/mcp"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/client-go/discovery"
-	"k8s.io/client-go/dynamic"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
-	"k8s.io/client-go/kubernetes"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
 
 	"github.com/giantswarm/workspace-manager/internal/authorize"
 	"github.com/giantswarm/workspace-manager/internal/provider"
 )
-
-type fakeKube struct{}
-
-func (fakeKube) Dynamic() dynamic.Interface {
-	return dynamicfake.NewSimpleDynamicClient(runtime.NewScheme())
-}
-func (fakeKube) Typed() kubernetes.Interface             { return k8sfake.NewClientset() }
-func (fakeKube) Discovery() discovery.DiscoveryInterface { return nil }
 
 type noSecrets struct{}
 
@@ -40,7 +30,7 @@ func (noSecrets) Value(context.Context, provider.SecretRef) ([]byte, error) { re
 // clients.
 var docsServer = sync.OnceValue(func() *mcpserver.MCPServer {
 	return NewMCPServer(Config{
-		Kube:       fakeKube{},
+		Kube:       &k8s.Clients{Dynamic: dynamicfake.NewSimpleDynamicClient(runtime.NewScheme()), Clientset: k8sfake.NewClientset()},
 		Providers:  []provider.Instance{{Name: "github", KindName: "github"}},
 		Secrets:    noSecrets{},
 		Authorizer: &authorize.Authorizer{},
