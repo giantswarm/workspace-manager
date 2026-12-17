@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -332,6 +334,60 @@ func TestReadableAsksForAFewRepositoriesOnTheirOwn(t *testing.T) {
 	assert.Equal(t, "r1999", items[1].Name, "names match whatever their case")
 	assert.Equal(t, 0, s.Listed(), "no listing of the owner's 2,000 repositories")
 	assert.Equal(t, 3, s.Requests(), "one request a name")
+}
+
+func TestReadableRetriesARateLimitWithoutTreatingItAsDenial(t *testing.T) {
+	server, kind, person := org(t, 1)
+	limit := githubtest.Limit{Status: http.StatusForbidden, Header: http.Header{"Retry-After": {"7"}}, Message: "API rate limit exceeded."}
+	server.LimitNext(1, limit)
+	items, err := kind.Readable(t.Context(), person, "acme", []string{"r0000"})
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	assert.Equal(t, "r0000", items[0].Name)
+	assert.Equal(t, []time.Duration{7 * time.Second}, server.Clock.Slept())
+
+	server.LimitNext(4, limit)
+	_, err = kind.Readable(t.Context(), person, "acme", []string{"r0000"})
+	require.ErrorContains(t, err, "rate limit resets in 7s")
+}
+
+func TestReadableKeepsTheCredentialOnTheConfiguredAPIOrigin(t *testing.T) {
+	testCredential := t.Name()
+	var redirected atomic.Bool
+	foreign := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		redirected.Store(true)
+		writer.WriteHeader(http.StatusBadRequest)
+	}))
+	t.Cleanup(foreign.Close)
+
+	api := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		assert.Equal(t, "Bearer "+testCredential, request.Header.Get("Authorization"))
+		switch request.URL.Path {
+		case "/forge/repos/acme/fleet":
+			_, _ = fmt.Fprint(writer, `{"name":"fleet","default_branch":"main","size":12,"owner":{"login":"acme"}}`)
+		case "/forge/repos/acme/moved":
+			http.Redirect(writer, request, foreign.URL, http.StatusFound)
+		default:
+			t.Errorf("unexpected GitHub API path %s", request.URL.Path)
+			writer.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(api.Close)
+	kind, err := github.New(github.Values{
+		URL: "https://github.example", APIURL: api.URL + "/forge",
+		App: github.AppValues{ID: "1", PrivateKey: provider.SecretRef{Name: "github", Key: "key"}},
+	}, github.Options{})
+	require.NoError(t, err)
+	person := oauth2.StaticTokenSource(&oauth2.Token{AccessToken: testCredential})
+	items, err := kind.Readable(t.Context(), person, "acme", []string{"fleet"})
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	assert.Equal(t, "main", items[0].DefaultBranch)
+	assert.EqualValues(t, 12, items[0].SizeKiB)
+
+	_, err = kind.Readable(t.Context(), person, "acme", []string{"moved"})
+	require.Error(t, err)
+	assert.False(t, redirected.Load())
 }
 
 func TestReadableAsksConcurrently(t *testing.T) {

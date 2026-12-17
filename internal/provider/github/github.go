@@ -20,6 +20,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/giantswarm/gitops-commit/forge"
+	forgegithub "github.com/giantswarm/gitops-commit/forge/github"
+	gogithub "github.com/google/go-github/v93/github"
 	"golang.org/x/oauth2"
 	"golang.org/x/sync/errgroup"
 
@@ -125,7 +128,13 @@ func New(v Values, o Options) (*Kind, error) {
 	if o.Clock == nil {
 		o.Clock = provider.RealClock{}
 	}
-	return &Kind{v: v, web: web, api: api, http: o.HTTP, clock: o.Clock, cache: provider.NewListingCache(o.Clock)}, nil
+	client := *o.HTTP
+	base := client.Transport
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	client.Transport = rateLimitTransport{base: base, clock: o.Clock}
+	return &Kind{v: v, web: web, api: api, http: &client, clock: o.Clock, cache: provider.NewListingCache(o.Clock)}, nil
 }
 
 func parseBase(field, raw string) (*url.URL, error) {
@@ -286,22 +295,32 @@ func (k *Kind) Readable(ctx context.Context, cred oauth2.TokenSource, owner stri
 // readEach asks for each of owner's repositories named in names on its own,
 // concurrently: those the person reads, in the order of names.
 func (k *Kind) readEach(ctx context.Context, cred oauth2.TokenSource, owner string, names []string) ([]provider.Item, error) {
+	reader, err := k.repositoryReaderFor(cred)
+	if err != nil {
+		return nil, err
+	}
 	found := make([]*provider.Item, len(names))
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(concurrency)
 	for i, n := range names {
 		g.Go(func() error {
-			var r repository
-			err := k.get(gctx, cred, "/repos/"+url.PathEscape(owner)+"/"+url.PathEscape(n), &r)
-			var se *statusError
+			metadata, readable, err := reader.ReadRepository(gctx, forge.Repository{Owner: url.PathEscape(owner), Name: url.PathEscape(n)})
+			authError, isAuthError := errors.AsType[*forge.AuthError](err)
 			switch {
-			case errors.As(err, &se) && !se.limited && (se.status == http.StatusNotFound || se.status == http.StatusForbidden):
+			case isAuthError && authError.Status == http.StatusForbidden:
 				return nil
+			case isAuthError && authError.Status == http.StatusUnauthorized:
+				return fmt.Errorf("reading %s/%s: %w: %w", owner, n, provider.ErrCredentialRefused, err)
 			case err != nil:
 				return fmt.Errorf("reading %s/%s: %w", owner, n, err)
+			case !readable:
+				return nil
 			}
-			it := r.item(owner)
-			found[i] = &it
+			found[i] = &provider.Item{
+				Owner: owner, Name: metadata.Repository.Name, Language: metadata.Language, Topics: metadata.Topics,
+				Archived: metadata.Archived, Fork: metadata.Fork, LastChange: metadata.PushedAt, SizeKiB: metadata.SizeKiB,
+				CloneURL: metadata.CloneURL, DefaultBranch: metadata.DefaultBranch,
+			}
 			return nil
 		})
 	}
@@ -315,6 +334,29 @@ func (k *Kind) readEach(ctx context.Context, cred oauth2.TokenSource, owner stri
 		}
 	}
 	return items, nil
+}
+
+func (k *Kind) repositoryReaderFor(credential oauth2.TokenSource) (*forgegithub.Remote, error) {
+	client := *k.http
+	if credential != nil {
+		client.Transport = &oauth2.Transport{Base: client.Transport, Source: credential}
+	}
+	checkRedirect := client.CheckRedirect
+	client.CheckRedirect = func(request *http.Request, via []*http.Request) error {
+		// OAuth transports can reattach credentials on a redirect.
+		if request.URL.Scheme != k.api.Scheme || !strings.EqualFold(request.URL.Host, k.api.Host) {
+			return http.ErrUseLastResponse
+		}
+		if checkRedirect != nil {
+			return checkRedirect(request, via)
+		}
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		return nil
+	}
+	apiURL := strings.TrimRight(k.api.String(), "/") + "/"
+	return forgegithub.NewWithClient(&client, gogithub.WithURLs(&apiURL, nil), gogithub.WithDisableRateLimitCheck())
 }
 
 // listAs pages through owner's repositories as cred sees them: an
@@ -442,39 +484,70 @@ const (
 	rateLimitRetries = 3
 )
 
-// do sends req (which carries no body, so it is sent again after a rate
-// limit's wait) and decodes an answer of status want into out.
-func (k *Kind) do(req *http.Request, want int, out any) (http.Header, error) {
+type rateLimitTransport struct {
+	base  http.RoundTripper
+	clock provider.Clock
+}
+
+func (transport rateLimitTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	req := request.Clone(request.Context())
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	for attempt := 0; ; attempt++ {
-		header, err := k.once(req, want, out)
-		var se *statusError
-		if !errors.As(err, &se) || !se.limited || attempt == rateLimitRetries || se.resetIn > maxRateLimitWait {
-			return header, err
+		resp, err := transport.base.RoundTrip(req)
+		if err != nil || (resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusTooManyRequests) {
+			return resp, err
 		}
-		if err := k.clock.Sleep(req.Context(), se.resetIn); err != nil {
-			return nil, fmt.Errorf("%w (while waiting out a rate limit: %w)", err, se)
+		prefix, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		if err != nil {
+			_ = resp.Body.Close()
+			return nil, err
+		}
+		message := readErrorMessage(bytes.NewReader(prefix))
+		wait, limited := rateLimitWait(resp, message, transport.clock.Now())
+		if !limited {
+			resp.Body = struct {
+				io.Reader
+				io.Closer
+			}{io.MultiReader(bytes.NewReader(prefix), resp.Body), resp.Body}
+			return resp, nil
+		}
+		_ = resp.Body.Close()
+		limitError := &statusError{method: req.Method, path: req.URL.Path, status: resp.StatusCode, message: message, limited: true, resetIn: wait}
+		if attempt == rateLimitRetries || wait > maxRateLimitWait || (request.Body != nil && request.GetBody == nil) {
+			return nil, limitError
+		}
+		if err := transport.clock.Sleep(req.Context(), wait); err != nil {
+			return nil, fmt.Errorf("%w (while waiting out a rate limit: %w)", err, limitError)
+		}
+		if request.GetBody != nil {
+			req = req.Clone(req.Context())
+			req.Body, err = request.GetBody()
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 }
 
-func (k *Kind) once(req *http.Request, want int, out any) (http.Header, error) {
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+func (k *Kind) do(req *http.Request, want int, out any) (http.Header, error) {
 	resp, err := k.http.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != want {
-		var e struct {
-			Message string `json:"message"`
-		}
-		_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&e)
-		se := &statusError{method: req.Method, path: req.URL.Path, status: resp.StatusCode, message: e.Message}
-		se.resetIn, se.limited = rateLimitWait(resp, e.Message, k.clock.Now())
-		return nil, se
+		return nil, &statusError{method: req.Method, path: req.URL.Path, status: resp.StatusCode, message: readErrorMessage(io.LimitReader(resp.Body, 1<<20))}
 	}
 	return resp.Header, json.NewDecoder(resp.Body).Decode(out)
+}
+
+func readErrorMessage(body io.Reader) string {
+	var response struct {
+		Message string `json:"message"`
+	}
+	_ = json.NewDecoder(body).Decode(&response)
+	return response.Message
 }
 
 // rateLimitWait reads a rate-limited answer's wait: false for any other
