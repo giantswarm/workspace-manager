@@ -22,9 +22,9 @@ another App; each person's grant is bound to the client ID it was issued to,
 so after such a move people authorize the new App once.
 Enable the release's authorization server and register its Dex callback
 (`/oauth/callback` by default). Route the workspace-manager connect endpoints
-on the issuer so the browser can complete sign-in. Use the shared OAuth
-layout with Valkey for replica sharing and persistence. Configure a dedicated
-key prefix, ACL user, and encryption key for the release. Allow workspace-manager to reach Valkey through the release's
+on the issuer so the browser can complete sign-in. Keep the grants in Valkey
+(`oauth.storage.type: valkey`) for replica sharing and persistence. Configure
+a dedicated key prefix, ACL user, and encryption key for the release. Allow workspace-manager to reach Valkey through the release's
 NetworkPolicy.
 
 When a tool requires a GitHub grant, use a client that supports MCP URL
