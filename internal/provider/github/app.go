@@ -38,8 +38,7 @@ func (k *Kind) SyncCredential(ctx context.Context, secrets provider.Secrets, own
 	if err != nil {
 		return nil, err
 	}
-	// The token source outlives the call that built it.
-	return &installationTokens{k: k, signer: signer, owner: owner, ctx: context.WithoutCancel(ctx)}, nil
+	return &installationTokens{k: k, signer: signer, owner: owner}, nil
 }
 
 func parsePrivateKey(data []byte) (*rsa.PrivateKey, error) {
@@ -67,7 +66,6 @@ type installationTokens struct {
 	k      *Kind
 	signer jose.Signer
 	owner  string
-	ctx    context.Context
 
 	mu    sync.Mutex
 	token *oauth2.Token
@@ -75,6 +73,12 @@ type installationTokens struct {
 
 // Token implements oauth2.TokenSource.
 func (s *installationTokens) Token() (*oauth2.Token, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return s.tokenForContext(ctx)
+}
+
+func (s *installationTokens) tokenForContext(ctx context.Context) (*oauth2.Token, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.k.clock.Now()
@@ -91,21 +95,21 @@ func (s *installationTokens) Token() (*oauth2.Token, error) {
 	if err != nil {
 		return nil, err
 	}
-	remote, err := s.k.remoteFor(oauth2.StaticTokenSource(&oauth2.Token{AccessToken: appJWT}))
+	remote, err := s.k.remoteFor(ctx, oauth2.StaticTokenSource(&oauth2.Token{AccessToken: appJWT}))
 	if err != nil {
 		return nil, err
 	}
-	id, found, err := remote.FindInstallation(s.ctx, s.owner)
+	installationID, found, err := remote.FindInstallationID(ctx, s.owner)
 	if err != nil {
 		return nil, fmt.Errorf("installation on %s: %w", s.owner, err)
 	}
 	if !found {
 		return nil, fmt.Errorf("the GitHub App %s is not installed on %s", s.k.v.App.ID, s.owner)
 	}
-	token, expires, err := remote.InstallationToken(s.ctx, id)
+	token, expiresAt, err := remote.CreateInstallationAccessToken(ctx, installationID)
 	if err != nil {
 		return nil, fmt.Errorf("installation token on %s: %w", s.owner, err)
 	}
-	s.token = &oauth2.Token{AccessToken: token, TokenType: "Bearer", Expiry: expires}
+	s.token = &oauth2.Token{AccessToken: token, TokenType: "Bearer", Expiry: expiresAt}
 	return s.token, nil
 }

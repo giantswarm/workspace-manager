@@ -315,7 +315,7 @@ func runServe(ctx context.Context, o *serveOptions) error {
 		return err
 	}
 	apiCfg.Grants, srvCfg.Grants = grants, apps
-	github, elicitor, err := githubAuthorization(o, providers)
+	github, elicitor, err := githubAuthorization(o, providers, providerHTTPClient)
 	if err != nil {
 		return err
 	}
@@ -582,7 +582,7 @@ func envFloat(key string, def float64) float64 {
 	return f
 }
 
-func githubAuthorization(o *serveOptions, instances []provider.Instance) (*forgeauth.GitHub, *api.URLElicitor, error) {
+func githubAuthorization(o *serveOptions, instances []provider.Instance, httpClient *http.Client) (*forgeauth.GitHub, *api.URLElicitor, error) {
 	if o.githubOAuthProvider == "" && o.githubOAuthClientID == "" && o.githubOAuthClientSecretFile == "" {
 		return nil, nil, nil
 	}
@@ -606,5 +606,6 @@ func githubAuthorization(o *serveOptions, instances []provider.Instance) (*forge
 	}
 	return &forgeauth.GitHub{
 		Instance: o.githubOAuthProvider, ClientID: o.githubOAuthClientID, ClientSecretFile: o.githubOAuthClientSecretFile,
+		HTTPClient: httpClient,
 	}, elicitor, nil
 }

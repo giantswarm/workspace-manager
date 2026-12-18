@@ -153,11 +153,11 @@ func (k *Kind) SecretRefs() []provider.SecretRef {
 // Person implements provider.Kind: the login GET /user answers for the
 // person's user-to-server token.
 func (k *Kind) Person(ctx context.Context, cred oauth2.TokenSource) (string, error) {
-	remote, err := k.remoteFor(cred)
+	remote, err := k.remoteFor(ctx, cred)
 	if err != nil {
 		return "", err
 	}
-	login, err := remote.AuthenticatedLogin(ctx)
+	login, err := remote.AuthenticatedUserLogin(ctx)
 	return login, credentialError(err)
 }
 
@@ -165,11 +165,11 @@ func (k *Kind) Person(ctx context.Context, cred oauth2.TokenSource) (string, err
 // the person's user-to-server token can access (GET /user/installations),
 // which are the owners the App's installation token lists.
 func (k *Kind) Owners(ctx context.Context, cred oauth2.TokenSource) ([]provider.Owner, error) {
-	remote, err := k.remoteFor(cred)
+	remote, err := k.remoteFor(ctx, cred)
 	if err != nil {
 		return nil, err
 	}
-	accounts, err := remote.UserInstallationAccounts(ctx)
+	accounts, err := remote.ListUserInstallationAccounts(ctx)
 	if err != nil {
 		return nil, credentialError(err)
 	}
@@ -211,13 +211,12 @@ func (k *Kind) List(ctx context.Context, cred oauth2.TokenSource, owner string) 
 	return k.cache.Get(ctx, owner, func() ([]provider.Item, error) { return k.list(ctx, cred, owner) })
 }
 
-// list pages through the installation's repositories, perPage a call.
 func (k *Kind) list(ctx context.Context, cred oauth2.TokenSource, owner string) ([]provider.Item, error) {
-	remote, err := k.remoteFor(cred)
+	remote, err := k.remoteFor(ctx, cred)
 	if err != nil {
 		return nil, err
 	}
-	repositories, err := remote.InstallationRepositories(ctx)
+	repositories, err := remote.ListInstallationRepositories(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("listing %s: %w", owner, credentialError(err))
 	}
@@ -236,8 +235,7 @@ func (k *Kind) list(ctx context.Context, cred oauth2.TokenSource, owner string) 
 // an owner with more repositories than a page holds.
 const perPage = 100
 
-// concurrency bounds the requests one call has in flight: the pages of a
-// listing, the repositories asked for one by one.
+// concurrency bounds individual repository requests in one access check.
 const concurrency = 8
 
 // Readable implements provider.Kind with the person's user-to-server token,
@@ -284,7 +282,7 @@ func (k *Kind) Readable(ctx context.Context, cred oauth2.TokenSource, owner stri
 // readEach asks for each of owner's repositories named in names on its own,
 // concurrently: those the person reads, in the order of names.
 func (k *Kind) readEach(ctx context.Context, cred oauth2.TokenSource, owner string, names []string) ([]provider.Item, error) {
-	reader, err := k.remoteFor(cred)
+	reader, err := k.remoteFor(ctx, cred)
 	if err != nil {
 		return nil, err
 	}
@@ -322,7 +320,14 @@ func (k *Kind) readEach(ctx context.Context, cred oauth2.TokenSource, owner stri
 	return items, nil
 }
 
-func (k *Kind) remoteFor(credential oauth2.TokenSource) (*forgegithub.Remote, error) {
+func (k *Kind) remoteFor(ctx context.Context, credential oauth2.TokenSource) (*forgegithub.Remote, error) {
+	if installation, ok := credential.(*installationTokens); ok {
+		token, err := installation.tokenForContext(ctx)
+		if err != nil {
+			return nil, err
+		}
+		credential = oauth2.StaticTokenSource(token)
+	}
 	client := *k.http
 	if credential != nil {
 		client.Transport = &oauth2.Transport{Base: client.Transport, Source: credential}
@@ -346,7 +351,7 @@ func (k *Kind) remoteFor(credential oauth2.TokenSource) (*forgegithub.Remote, er
 }
 
 func (k *Kind) listAs(ctx context.Context, cred oauth2.TokenSource, owner string) ([]provider.Item, bool, error) {
-	remote, err := k.remoteFor(cred)
+	remote, err := k.remoteFor(ctx, cred)
 	if err != nil {
 		return nil, false, err
 	}
@@ -378,7 +383,7 @@ func credentialError(err error) error {
 
 // A rate limit is waited out as GitHub says: `Retry-After` on a secondary
 // limit, the primary limit's reset time once `x-ratelimit-remaining` is 0,
-// else a minute. A wait beyond maxRateLimitWait, or more than rateLimitRetries
+// else exponential backoff from a minute. A wait beyond maxRateLimitWait, or more than rateLimitRetries
 // of them, fails the call with the limit instead, for the caller's next cycle.
 const (
 	maxRateLimitWait = 5 * time.Minute
@@ -405,7 +410,7 @@ func (transport rateLimitTransport) RoundTrip(request *http.Request) (*http.Resp
 			return nil, err
 		}
 		message := readErrorMessage(bytes.NewReader(prefix))
-		wait, limited := rateLimitWait(resp, message, transport.clock.Now())
+		wait, limited := rateLimitWait(resp, message, transport.clock.Now(), attempt)
 		if !limited {
 			resp.Body = struct {
 				io.Reader
@@ -441,12 +446,16 @@ func readErrorMessage(body io.Reader) string {
 
 // rateLimitWait reads a rate-limited answer's wait: false for any other
 // answer.
-func rateLimitWait(resp *http.Response, message string, now time.Time) (time.Duration, bool) {
+func rateLimitWait(resp *http.Response, message string, now time.Time, attempt int) (time.Duration, bool) {
 	if resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusTooManyRequests {
 		return 0, false
 	}
-	if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil {
-		return time.Duration(s) * time.Second, true
+	retryAfter := resp.Header.Get("Retry-After")
+	if seconds, err := strconv.ParseUint(retryAfter, 10, 64); err == nil {
+		return time.Duration(min(seconds, uint64(maxRateLimitWait/time.Second)+1)) * time.Second, true
+	}
+	if retryAt, err := http.ParseTime(retryAfter); err == nil {
+		return max(retryAt.Sub(now), 0), true
 	}
 	if resp.Header.Get("X-RateLimit-Remaining") == "0" {
 		if reset, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil {
@@ -454,8 +463,8 @@ func rateLimitWait(resp *http.Response, message string, now time.Time) (time.Dur
 			return max(time.Unix(reset, 0).Sub(now), 0) + time.Second, true
 		}
 	}
-	if strings.Contains(strings.ToLower(message), "rate limit") {
-		return time.Minute, true
+	if resp.StatusCode == http.StatusTooManyRequests || strings.Contains(strings.ToLower(message), "rate limit") {
+		return time.Minute << attempt, true
 	}
 	return 0, false
 }

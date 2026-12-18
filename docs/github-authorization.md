@@ -10,6 +10,9 @@ access. Configure one GitHub.com provider instance:
         name: workspace-manager-github-app
         key: clientSecret
 
+Use an HTTPS API URL for deployments that send GitHub credentials, including
+GitHub Enterprise Server instances used for repository discovery or mirroring.
+
 Use the release's OAuth issuer for the GitHub App's callback URL at
 `/connect/github-<clientID>/callback`, using the configured client ID.
 Enable the release's authorization server and register its Dex callback
@@ -20,11 +23,12 @@ key prefix, ACL user, and encryption key for the release. Allow workspace-manage
 NetworkPolicy.
 
 When a tool requires a GitHub grant, use a client that supports MCP URL
-elicitation to complete the browser flow. The previous muster grant remains a
-fallback during migration. Workspace mirroring and Session Git use their
-existing credentials.
+elicitation to complete the browser flow. The server still accepts a GitHub
+access token from muster during the migration. Removing that exception is
+tracked in [workspace-manager #247](https://github.com/giantswarm/workspace-manager/issues/247).
+Workspace mirroring and Session Git use their own credentials.
 
-## Installation upgrade and recovery
+## Deployment upgrade and recovery
 
 Inventory each installation's workspace Organizations, forge instances, and
 callers of the MCP endpoint. A Workspace records its Organization and the
