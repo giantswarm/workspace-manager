@@ -110,8 +110,11 @@ func (g *GitHub) key(ctx context.Context) (thirdparty.GrantKey, error) {
 	return thirdparty.GrantKey{Owner: owner, Client: g.registration()}, nil
 }
 
+// registration is the provider instance's name, so the callback URL stays
+// when the instance moves to another App. mcp-oauth binds each grant to the
+// client ID it was issued to, so a grant of the previous App is not used.
 func (g *GitHub) registration() string {
-	return "github-" + g.ClientID
+	return g.Instance
 }
 
 type acceptedKey struct{}

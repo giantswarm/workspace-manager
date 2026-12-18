@@ -7,6 +7,23 @@ A section is headed with the version that ships it (`## 0.17.0 — <title>`).
 A pull request that adds notes heads them `## Next — <title>`; the release
 renames each `Next` to its version.
 
+## Next — the GitHub callback takes the provider name
+
+The GitHub connect flow and its callback move from
+`/connect/github-<client ID>` to `/connect/<providerName>`, the name in
+`github.oauth.client.providerName`.
+
+- **Register the new callback** on the GitHub App before upgrading:
+  `<issuer>/connect/<providerName>/callback`, for example
+  `https://workspace-manager.<domain>/connect/github/callback`. Remove the
+  `github-<client ID>` callback once no release serves it.
+- **Route the new path.** The agent-platform chart routes both paths from
+  giantswarm/agent-platform#1741 on; a hand-written route needs the new one.
+- **People authorize once more.** Grants stored under the old name are not
+  read. A grant is now bound to the client ID it was issued to, so moving the
+  instance to another App later keeps the callback and asks people to
+  authorize the new App.
+
 ## Next — the OAuth storage moves to `oauth.storage`
 
 The OAuth state store is helm-mcp-lib's `oauth.storage`: it holds the people's

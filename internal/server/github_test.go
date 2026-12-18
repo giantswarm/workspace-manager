@@ -60,7 +60,7 @@ func TestGitHubAuthorizationStartsInBrowser(t *testing.T) {
 	require.Empty(t, token)
 	var required *thirdparty.AuthorizationRequiredError
 	require.True(t, errors.As(err, &required))
-	require.Contains(t, required.ConnectURL, "/connect/github-fixture-client?")
+	require.Contains(t, required.ConnectURL, "/connect/github?")
 
 	request := httptest.NewRequest(http.MethodGet, required.ConnectURL, nil)
 	response := httptest.NewRecorder()
@@ -176,7 +176,7 @@ func TestGitHubAuthorizationOnTheWire(t *testing.T) {
 			require.NoError(t, json.NewDecoder(response.Body).Decode(&body))
 			if test.elicitation {
 				require.Contains(t, string(body.Result), `"resultType":"input_required"`)
-				require.Contains(t, string(body.Result), "/connect/github-fixture-client?")
+				require.Contains(t, string(body.Result), "/connect/github?")
 				return
 			}
 			require.Contains(t, string(body.Result), `"isError":true`)
