@@ -1325,63 +1325,8 @@
                             "default": []
                         },
                         "storage": {
-                            "type": "object",
-                            "description": "Where sessions and tokens are stored.",
-                            "additionalProperties": false,
-                            "properties": {
-                                "type": {
-                                    "type": "string",
-                                    "description": "memory or valkey (OAUTH_STORAGE_BACKEND). memory is per pod and lost on restart, so it needs one replica.",
-                                    "enum": [
-                                        "memory",
-                                        "valkey"
-                                    ],
-                                    "default": "memory"
-                                },
-                                "valkey": {
-                                    "type": "object",
-                                    "description": "The Valkey server, with type valkey.",
-                                    "additionalProperties": false,
-                                    "properties": {
-                                        "address": {
-                                            "type": "string",
-                                            "description": "host:port (OAUTH_VALKEY_ADDR); required with type valkey.",
-                                            "default": ""
-                                        },
-                                        "keyPrefix": {
-                                            "type": "string",
-                                            "description": "Literal prefix for mcp-oauth storage keys (OAUTH_VALKEY_KEY_PREFIX). Empty omits the variable. mcp-oauth defaults to mcp:.",
-                                            "default": "",
-                                            "pattern": "^[^*?\\[\\]\\\\]*$"
-                                        },
-                                        "password": {
-                                            "type": "object",
-                                            "description": "The Valkey password.",
-                                            "additionalProperties": false,
-                                            "properties": {
-                                                "secretKeyRef": {
-                                                    "$ref": "#/$defs/oauth.schema.json/$defs/keyRef",
-                                                    "description": "Secret key with the password (OAUTH_VALKEY_PASSWORD_FILE). Empty name sets none.",
-                                                    "default": {
-                                                        "key": "password",
-                                                        "name": ""
-                                                    }
-                                                }
-                                            }
-                                        },
-                                        "tls": {
-                                            "type": "boolean",
-                                            "description": "Connect with TLS (OAUTH_VALKEY_TLS).",
-                                            "default": true
-                                        },
-                                        "username": {
-                                            "type": "string",
-                                            "description": "Valkey ACL username (OAUTH_VALKEY_USERNAME). Empty omits the variable. mcp-oauth uses Valkey's default user when no username is supplied.",
-                                            "default": ""
-                                        }
-                                    }
-                                }
-                            }
+                            "$ref": "#/$defs/oauth.schema.json/properties/storage",
+                            "description": "Deprecated: set oauth.storage. Read when oauth.storage is not set."
                         }
                     }
                 },
@@ -1443,6 +1388,65 @@
                                 "$ref": "#/$defs/oauth.schema.json/$defs/trustedIssuer"
                             },
                             "default": []
+                        }
+                    }
+                },
+                "storage": {
+                    "type": "object",
+                    "description": "Where the server's OAuth state is stored: the tokens and sessions it issues when its authorization server runs, and the third-party grants it holds and their connect flows either way.",
+                    "additionalProperties": false,
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "description": "memory or valkey (OAUTH_STORAGE_BACKEND). memory is per pod and lost on restart, so it needs one replica and loses the people's grants on every restart.",
+                            "enum": [
+                                "memory",
+                                "valkey"
+                            ],
+                            "default": "memory"
+                        },
+                        "valkey": {
+                            "type": "object",
+                            "description": "The Valkey server, with type valkey.",
+                            "additionalProperties": false,
+                            "properties": {
+                                "address": {
+                                    "type": "string",
+                                    "description": "host:port (OAUTH_VALKEY_ADDR); required with type valkey.",
+                                    "default": ""
+                                },
+                                "keyPrefix": {
+                                    "type": "string",
+                                    "description": "Literal prefix for mcp-oauth storage keys (OAUTH_VALKEY_KEY_PREFIX). Empty omits the variable. mcp-oauth defaults to mcp:.",
+                                    "default": "",
+                                    "pattern": "^[^*?\\[\\]\\\\]*$"
+                                },
+                                "password": {
+                                    "type": "object",
+                                    "description": "The Valkey password.",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "secretKeyRef": {
+                                            "$ref": "#/$defs/oauth.schema.json/$defs/keyRef",
+                                            "description": "Secret key with the password (OAUTH_VALKEY_PASSWORD_FILE). Empty name sets none.",
+                                            "default": {
+                                                "key": "password",
+                                                "name": ""
+                                            }
+                                        }
+                                    }
+                                },
+                                "tls": {
+                                    "type": "boolean",
+                                    "description": "Connect with TLS (OAUTH_VALKEY_TLS).",
+                                    "default": true
+                                },
+                                "username": {
+                                    "type": "string",
+                                    "description": "Valkey ACL username (OAUTH_VALKEY_USERNAME). Empty omits the variable. mcp-oauth uses Valkey's default user when no username is supplied.",
+                                    "default": ""
+                                }
+                            }
                         }
                     }
                 }
@@ -2051,56 +2055,6 @@
                             "type": "array",
                             "description": "Confidential clients registered out of band (`OAUTH_PRE_REGISTERED_CLIENTS`)."
                         },
-                        "storage": {
-                            "type": "object",
-                            "additionalProperties": false,
-                            "properties": {
-                                "type": {
-                                    "type": "string",
-                                    "description": "Token storage (`OAUTH_STORAGE_BACKEND`). Memory loses every session on restart and is one replica's own (registered clients, sign-in state and tokens): a client that signs in to this server directly needs `replicaCount: 1`.",
-                                    "enum": [
-                                        "memory",
-                                        "valkey"
-                                    ]
-                                },
-                                "valkey": {
-                                    "type": "object",
-                                    "additionalProperties": false,
-                                    "properties": {
-                                        "address": {
-                                            "type": "string"
-                                        },
-                                        "keyPrefix": {
-                                            "type": "string"
-                                        },
-                                        "password": {
-                                            "type": "object",
-                                            "additionalProperties": false,
-                                            "properties": {
-                                                "secretKeyRef": {
-                                                    "type": "object",
-                                                    "additionalProperties": false,
-                                                    "properties": {
-                                                        "key": {
-                                                            "type": "string"
-                                                        },
-                                                        "name": {
-                                                            "type": "string"
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        },
-                                        "tls": {
-                                            "type": "boolean"
-                                        },
-                                        "username": {
-                                            "type": "string"
-                                        }
-                                    }
-                                }
-                            }
-                        },
                         "upstream": {
                             "type": "object",
                             "description": "Deprecated: use `openIDProvider`; it wins when both are set.",
@@ -2369,6 +2323,12 @@
                             "description": "Deprecated, no effect: the issuer host's JWKS endpoint may resolve to a private address without it. Remove it from your values."
                         }
                     }
+                },
+                "storage": {
+                    "$ref": "#/$defs/oauth.schema.json/properties/storage",
+                    "type": "object",
+                    "description": "Where the server keeps its OAuth state (`OAUTH_STORAGE_BACKEND`): the authorization server's registered clients, sign-in state and tokens, and the people's GitHub grants (`github.oauth`). `memory` is one replica's own and lost on restart: a client that signs in to this server directly needs `replicaCount: 1`, and every restart asks people to authorize the GitHub App again. `valkey` shares it across replicas and restarts.",
+                    "unevaluatedProperties": false
                 },
                 "trustedAudiences": {
                     "type": "array",

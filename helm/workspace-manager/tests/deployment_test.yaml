@@ -510,7 +510,7 @@ tests:
           id: workspace
           secretKeyRef:
             name: workspace-dex
-      oauth.authorizationServer.storage:
+      oauth.storage:
         type: valkey
         valkey:
           address: valkey.example.com:6379
@@ -533,6 +533,16 @@ tests:
             name: WORKSPACE_MANAGER_GITHUB_OAUTH_CLIENT_SECRET_FILE
             value: /etc/workspace-manager/github-oauth/client-secret
       - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OAUTH_STORAGE_BACKEND
+            value: valkey
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OAUTH_VALKEY_ADDR
+            value: valkey.example.com:6379
+      - contains:
           path: spec.template.spec.volumes
           content:
             name: github-oauth
@@ -542,3 +552,32 @@ tests:
               items:
                 - key: clientSecret
                   path: client-secret
+  - it: refuses GitHub grants kept in memory across replicas
+    template: templates/deployment.yaml
+    set:
+      replicaCount: 2
+      oauth.enabled: true
+      oauth.authorizationServer.issuer: https://workspace.example.com
+      oauth.authorizationServer.openIDProvider:
+        type: dex
+        issuer: https://dex.example.com
+        client:
+          id: workspace
+          secretKeyRef:
+            name: workspace-dex
+      github.oauth.client:
+        providerName: github
+        id: app-client
+        secretKeyRef:
+          name: workspace-github-oauth
+    asserts:
+      - failedTemplate:
+          errorMessage: githubOAuth with more than one replica requires oauth.storage.type valkey
+  - it: refuses storage under oauth.authorizationServer
+    template: templates/deployment.yaml
+    set:
+      oauth.authorizationServer.storage:
+        type: valkey
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/oauth/authorizationServer': additional properties 'storage' not allowed"
