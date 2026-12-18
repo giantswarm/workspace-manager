@@ -3,12 +3,14 @@
 Workspace-manager can use its own GitHub App to check the caller's repository
 access. Configure one GitHub.com provider instance:
 
-    githubOAuth:
-      provider: github
-      clientID: <GitHub App client ID>
-      clientSecretRef:
-        name: workspace-manager-github-app
-        key: clientSecret
+    github:
+      oauth:
+        client:
+          providerName: github
+          id: <GitHub App client ID>
+          secretKeyRef:
+            name: workspace-manager-github-app
+            key: clientSecret
 
 Use an HTTPS API URL for deployments that send GitHub credentials, including
 GitHub Enterprise Server instances used for repository discovery or mirroring.

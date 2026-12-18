@@ -269,7 +269,7 @@ grant:
   # elsewhere. Required with `signingKey`.
   agentNamespace: kagent
 
-mcp:  # @schema $ref: https://raw.githubusercontent.com/giantswarm/helm-mcp-lib/a06314163c9bf984647b51f27b367f3b9a80a088/helm/helm-mcp-lib/schemas/mcp.schema.json; skipProperties: true
+mcp:  # @schema $ref: https://raw.githubusercontent.com/giantswarm/helm-mcp-lib/2cb4964a571054ec25734113cbf44ebc2aa21f87/helm/helm-mcp-lib/schemas/mcp.schema.json; skipProperties: true
   # -- MCP endpoint path.
   path: /mcp
   # -- Host header values the MCP endpoint accepts besides loopback
@@ -284,6 +284,16 @@ mcp:  # @schema $ref: https://raw.githubusercontent.com/giantswarm/helm-mcp-lib/
   allowedOrigins: []  # @schema item: string
 
 # GitHub.com App user authorization for one workspace provider.
+github:
+  oauth:
+    client:  # @schema $ref: https://raw.githubusercontent.com/giantswarm/helm-mcp-lib/2cb4964a571054ec25734113cbf44ebc2aa21f87/helm/helm-mcp-lib/schemas/githubOAuth.schema.json#/properties/client; skipProperties: true
+      providerName: ""
+      id: ""
+      secretKeyRef:
+        name: ""
+        key: clientSecret
+
+# Compatibility values for GitHub App user authorization.
 githubOAuth:
   provider: ""
   clientID: ""
@@ -357,16 +367,16 @@ oauth:
     # `certificateAuthority`). Set, it replaces `upstream` and the deprecated
     # `dex` keys and has the library render the OAuth settings. An empty map
     # uses `upstream`.
-    openIDProvider: {}  # @schema $ref: https://raw.githubusercontent.com/giantswarm/helm-mcp-lib/a06314163c9bf984647b51f27b367f3b9a80a088/helm/helm-mcp-lib/schemas/oauth.schema.json#/properties/authorizationServer/properties/openIDProvider; skipProperties: true
+    openIDProvider: {}  # @schema $ref: https://raw.githubusercontent.com/giantswarm/helm-mcp-lib/2cb4964a571054ec25734113cbf44ebc2aa21f87/helm/helm-mcp-lib/schemas/oauth.schema.json#/properties/authorizationServer/properties/openIDProvider; skipProperties: true
     # -- Format of the access tokens this server issues
     # (`OAUTH_ACCESS_TOKEN_FORMAT`): `opaque`, or `jwt`.
-    accessTokenFormat: opaque  # @schema $ref: https://raw.githubusercontent.com/giantswarm/helm-mcp-lib/a06314163c9bf984647b51f27b367f3b9a80a088/helm/helm-mcp-lib/schemas/oauth.schema.json#/properties/authorizationServer/properties/accessTokenFormat
+    accessTokenFormat: opaque  # @schema $ref: https://raw.githubusercontent.com/giantswarm/helm-mcp-lib/2cb4964a571054ec25734113cbf44ebc2aa21f87/helm/helm-mcp-lib/schemas/oauth.schema.json#/properties/authorizationServer/properties/accessTokenFormat
     # -- IdP Authorization Servers whose ID-JAGs this server exchanges for its
     # access tokens (`OAUTH_IDP_AUTHORIZATION_SERVERS`).
-    idPAuthorizationServers: []  # @schema $ref: https://raw.githubusercontent.com/giantswarm/helm-mcp-lib/a06314163c9bf984647b51f27b367f3b9a80a088/helm/helm-mcp-lib/schemas/oauth.schema.json#/properties/authorizationServer/properties/idPAuthorizationServers
+    idPAuthorizationServers: []  # @schema $ref: https://raw.githubusercontent.com/giantswarm/helm-mcp-lib/2cb4964a571054ec25734113cbf44ebc2aa21f87/helm/helm-mcp-lib/schemas/oauth.schema.json#/properties/authorizationServer/properties/idPAuthorizationServers
     # -- Confidential clients registered out of band
     # (`OAUTH_PRE_REGISTERED_CLIENTS`).
-    preRegisteredClients: []  # @schema $ref: https://raw.githubusercontent.com/giantswarm/helm-mcp-lib/a06314163c9bf984647b51f27b367f3b9a80a088/helm/helm-mcp-lib/schemas/oauth.schema.json#/properties/authorizationServer/properties/preRegisteredClients
+    preRegisteredClients: []  # @schema $ref: https://raw.githubusercontent.com/giantswarm/helm-mcp-lib/2cb4964a571054ec25734113cbf44ebc2aa21f87/helm/helm-mcp-lib/schemas/oauth.schema.json#/properties/authorizationServer/properties/preRegisteredClients
     # -- Optional endpoints beside the always served revocation endpoint.
     endpoints:
       introspection: false
@@ -418,7 +428,7 @@ oauth:
       enabled: true
       # -- Pre-registered Client Identifier URLs
       # (`OAUTH_PRE_REGISTERED_CLIENT_ID_METADATA_DOCUMENTS`).
-      preRegistered: []  # @schema $ref: https://raw.githubusercontent.com/giantswarm/helm-mcp-lib/a06314163c9bf984647b51f27b367f3b9a80a088/helm/helm-mcp-lib/schemas/oauth.schema.json#/properties/authorizationServer/properties/clientIDMetadataDocuments/properties/preRegistered
+      preRegistered: []  # @schema $ref: https://raw.githubusercontent.com/giantswarm/helm-mcp-lib/2cb4964a571054ec25734113cbf44ebc2aa21f87/helm/helm-mcp-lib/schemas/oauth.schema.json#/properties/authorizationServer/properties/clientIDMetadataDocuments/properties/preRegistered
     storage:
       # -- Token storage (`OAUTH_STORAGE_BACKEND`). Memory loses every
       # session on restart and is one replica's own (registered clients,
@@ -477,7 +487,7 @@ oauth:
   allowPublicClientRegistration: false
 
 muster:
-  mcpServer:  # @schema $ref: https://raw.githubusercontent.com/giantswarm/helm-mcp-lib/a06314163c9bf984647b51f27b367f3b9a80a088/helm/helm-mcp-lib/schemas/musterMCPServer.schema.json; skipProperties: true
+  mcpServer:  # @schema $ref: https://raw.githubusercontent.com/giantswarm/helm-mcp-lib/2cb4964a571054ec25734113cbf44ebc2aa21f87/helm/helm-mcp-lib/schemas/musterMCPServer.schema.json; skipProperties: true
     # -- Register this server with muster by rendering an
     # `mcpservers.muster.giantswarm.io` CR in the release namespace. Tools then
     # appear as `x_<name>_<tool>`.
@@ -592,10 +602,10 @@ networkPolicy:
   # -- Further ingress rules, each a NetworkPolicyIngressRule, written as given
   # beside the rules the keys above render. The library's default rules are
   # not used.
-  ingress: []  # @schema $ref: https://raw.githubusercontent.com/giantswarm/helm-mcp-lib/a06314163c9bf984647b51f27b367f3b9a80a088/helm/helm-mcp-lib/schemas/networkPolicy.schema.json#/properties/ingress; default: []
+  ingress: []  # @schema $ref: https://raw.githubusercontent.com/giantswarm/helm-mcp-lib/2cb4964a571054ec25734113cbf44ebc2aa21f87/helm/helm-mcp-lib/schemas/networkPolicy.schema.json#/properties/ingress; default: []
   # -- Further egress rules, each a NetworkPolicyEgressRule, written as given
   # beside the rules the keys above render.
-  egress: []  # @schema $ref: https://raw.githubusercontent.com/giantswarm/helm-mcp-lib/a06314163c9bf984647b51f27b367f3b9a80a088/helm/helm-mcp-lib/schemas/networkPolicy.schema.json#/properties/egress; default: []
+  egress: []  # @schema $ref: https://raw.githubusercontent.com/giantswarm/helm-mcp-lib/2cb4964a571054ec25734113cbf44ebc2aa21f87/helm/helm-mcp-lib/schemas/networkPolicy.schema.json#/properties/egress; default: []
 
 serviceAccount:
   # -- Create a ServiceAccount.
@@ -642,13 +652,13 @@ securityContext:
   seccompProfile:
     type: RuntimeDefault
 
-service:  # @schema $ref: https://raw.githubusercontent.com/giantswarm/helm-mcp-lib/a06314163c9bf984647b51f27b367f3b9a80a088/helm/helm-mcp-lib/schemas/service.schema.json; skipProperties: true
+service:  # @schema $ref: https://raw.githubusercontent.com/giantswarm/helm-mcp-lib/2cb4964a571054ec25734113cbf44ebc2aa21f87/helm/helm-mcp-lib/schemas/service.schema.json; skipProperties: true
   # -- Service type.
   type: ClusterIP
   # -- Service port (the container listens on 8080).
   port: 8080
 
-httpRoute:  # @schema $ref: https://raw.githubusercontent.com/giantswarm/helm-mcp-lib/a06314163c9bf984647b51f27b367f3b9a80a088/helm/helm-mcp-lib/schemas/httpRoute.schema.json; skipProperties: true
+httpRoute:  # @schema $ref: https://raw.githubusercontent.com/giantswarm/helm-mcp-lib/2cb4964a571054ec25734113cbf44ebc2aa21f87/helm/helm-mcp-lib/schemas/httpRoute.schema.json; skipProperties: true
   # -- Expose the service through a Gateway API HTTPRoute.
   enabled: false
   # -- parentRefs of the HTTPRoute (required when enabled).
@@ -675,7 +685,7 @@ resources:
     ephemeral-storage: 100Mi
 
 observability:
-  otel:  # @schema $ref: https://raw.githubusercontent.com/giantswarm/helm-mcp-lib/a06314163c9bf984647b51f27b367f3b9a80a088/helm/helm-mcp-lib/schemas/otel.schema.json; skipProperties: true
+  otel:  # @schema $ref: https://raw.githubusercontent.com/giantswarm/helm-mcp-lib/2cb4964a571054ec25734113cbf44ebc2aa21f87/helm/helm-mcp-lib/schemas/otel.schema.json; skipProperties: true
     # -- OTLP collector URL for traces, e.g.
     # `http://otlp-gateway.kube-system.svc:4317` (gRPC) or
     # `https://tempo.example.com:4318` (with protocol `http/protobuf`). Empty
@@ -696,7 +706,7 @@ observability:
     sampler: parentbased_traceidratio
     # -- `OTEL_TRACES_SAMPLER_ARG`.
     samplerArg: "0.1"
-  metrics:  # @schema $ref: https://raw.githubusercontent.com/giantswarm/helm-mcp-lib/a06314163c9bf984647b51f27b367f3b9a80a088/helm/helm-mcp-lib/schemas/metrics.schema.json; skipProperties: true
+  metrics:  # @schema $ref: https://raw.githubusercontent.com/giantswarm/helm-mcp-lib/2cb4964a571054ec25734113cbf44ebc2aa21f87/helm/helm-mcp-lib/schemas/metrics.schema.json; skipProperties: true
     # -- Serve Prometheus metrics on `GET /metrics` of the `metrics` port:
     # `mcp_server_operation_duration_seconds` per tool and
     # `http_server_request_duration_seconds` for the MCP endpoint. Off,

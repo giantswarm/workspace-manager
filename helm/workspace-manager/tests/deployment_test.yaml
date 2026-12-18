@@ -519,11 +519,13 @@ tests:
           password:
             secretKeyRef:
               name: workspace-valkey
-      githubOAuth:
-        provider: github
-        clientID: app-client
-        clientSecretRef:
-          name: workspace-github-oauth
+      github:
+        oauth:
+          client:
+            providerName: github
+            id: app-client
+            secretKeyRef:
+              name: workspace-github-oauth
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
