@@ -403,7 +403,10 @@ func (a *Authorizer) connectRequired(res *Result, name string) (*Result, error) 
 		res.Status = muster.StatusGrantRequired
 	}
 	res.Outcome, res.Changed, res.Unreadable = ConnectRequired, nil, nil
-	res.Reason = fmt.Sprintf("grant %s in muster to use workspace %s: the Session works as you there", strings.Join(names, ", "), name)
+	res.Reason = fmt.Sprintf("workspace %s requires authorization for %s", name, strings.Join(names, ", "))
+	if len(res.Apps) == len(names) {
+		res.Reason = fmt.Sprintf("grant %s in muster to use workspace %s: the Session works as you there", strings.Join(names, ", "), name)
+	}
 	return res, nil
 }
 
