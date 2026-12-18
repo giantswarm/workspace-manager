@@ -15,6 +15,13 @@ import (
 	"golang.org/x/oauth2"
 )
 
+type appProvider struct {
+	*mock.Provider
+	clientID string
+}
+
+func (p appProvider) OAuthClientID() string { return p.clientID }
+
 func TestGitHubPrefersItsStoredGrantBoundToTheCallerAndClient(t *testing.T) {
 	github := &GitHub{Instance: "github", ClientID: "workspace-app", runtime: &oauthconfig.Runtime{Server: &oauthserver.Server{}}}
 	store := memory.New()
@@ -25,15 +32,16 @@ func TestGitHubPrefersItsStoredGrantBoundToTheCallerAndClient(t *testing.T) {
 	require.NoError(t, err)
 	ring, err := security.NewKeyRing(key)
 	require.NoError(t, err)
-	registrations := []thirdparty.ClientRegistration{
-		{Name: github.registration(), Provider: mock.NewProvider()},
-		{Name: "github-replacement", Provider: mock.NewProvider()},
+	newGrants := func(clientID string) *thirdparty.Grants {
+		grants, err := thirdparty.NewGrants(thirdparty.GrantsConfig{
+			Store: store.ThirdPartyGrantStore(), KeyRing: ring,
+			ClientRegistrations: []thirdparty.ClientRegistration{{Name: github.registration(), Provider: appProvider{mock.NewProvider(), clientID}}},
+			ConnectURL:          func(thirdparty.GrantKey) (string, error) { return "https://workspace.example.com/connect", nil },
+		})
+		require.NoError(t, err)
+		return grants
 	}
-	github.grants, err = thirdparty.NewGrants(thirdparty.GrantsConfig{
-		Store: store.ThirdPartyGrantStore(), KeyRing: ring, ClientRegistrations: registrations,
-		ConnectURL: func(thirdparty.GrantKey) (string, error) { return "https://workspace.example.com/connect", nil },
-	})
-	require.NoError(t, err)
+	github.grants = newGrants("workspace-app")
 
 	user := &providers.UserInfo{Issuer: "https://dex.example.com", ID: "alice", TokenSource: providers.TokenSourceSSO}
 	ctx := handler.ContextWithUserInfo(t.Context(), user)
@@ -56,6 +64,7 @@ func TestGitHubPrefersItsStoredGrantBoundToTheCallerAndClient(t *testing.T) {
 
 	replacement := *github
 	replacement.ClientID = "replacement"
+	replacement.grants = newGrants("replacement")
 	token, err = replacement.Token(ctx, "github", "")
 	require.ErrorAs(t, err, new(*thirdparty.AuthorizationRequiredError))
 	require.Empty(t, token)
