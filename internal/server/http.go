@@ -110,7 +110,7 @@ func New(cfg Config, mcpSrv *mcpserver.MCPServer, log *slog.Logger) (*Server, er
 			s.oauth.shutdown(context.Background())
 			return nil, errors.New("GitHub authorization needs the OAuth authorization server for browser identity verification")
 		}
-		if err := cfg.GitHub.Mount(mux, s.oauth.runtime, s.oauth.issuer, log); err != nil {
+		if err := cfg.GitHub.Mount(mux, s.oauth.runtime); err != nil {
 			s.oauth.shutdown(context.Background())
 			return nil, fmt.Errorf("GitHub authorization: %w", err)
 		}

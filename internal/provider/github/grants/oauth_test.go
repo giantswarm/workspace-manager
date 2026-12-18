@@ -15,7 +15,8 @@ import (
 	"golang.org/x/oauth2"
 )
 
-func TestGitHubPrefersItsStoredGrantBoundToTheCallerAndClient(t *testing.T) {
+func newGrantedGitHub(t *testing.T) (*GitHub, *providers.UserInfo) {
+	t.Helper()
 	github := &GitHub{Instance: "github", ClientID: "workspace-app", runtime: &oauthconfig.Runtime{Server: &oauthserver.Server{}}}
 	store := memory.New()
 	t.Cleanup(store.Stop)
@@ -40,6 +41,12 @@ func TestGitHubPrefersItsStoredGrantBoundToTheCallerAndClient(t *testing.T) {
 	grantKey, err := github.key(ctx)
 	require.NoError(t, err)
 	require.NoError(t, github.grants.ExchangeCode(ctx, grantKey, "approved", oauth2.GenerateVerifier()))
+	return github, user
+}
+
+func TestGitHubPrefersItsStoredGrantBoundToTheCallerAndClient(t *testing.T) {
+	github, user := newGrantedGitHub(t)
+	ctx := handler.ContextWithUserInfo(t.Context(), user)
 
 	owned, err := github.Token(ctx, "github", "")
 	require.NoError(t, err)
@@ -59,4 +66,28 @@ func TestGitHubPrefersItsStoredGrantBoundToTheCallerAndClient(t *testing.T) {
 	token, err = replacement.Token(ctx, "github", "")
 	require.ErrorAs(t, err, new(*thirdparty.AuthorizationRequiredError))
 	require.Empty(t, token)
+}
+
+func TestGitHubRefusedTokenAsksTheCallerToAuthorizeAgain(t *testing.T) {
+	github, user := newGrantedGitHub(t)
+	ctx := handler.ContextWithUserInfo(t.Context(), user)
+	token, err := github.Token(ctx, "github", "")
+	require.NoError(t, err)
+
+	require.NoError(t, github.Refused(ctx, "other", token))
+	err = github.Refused(ctx, "github", "superseded-token")
+	var required *thirdparty.AuthorizationRequiredError
+	require.ErrorAs(t, err, &required)
+	require.Equal(t, "https://workspace.example.com/connect", required.ConnectURL)
+	kept, err := github.Token(ctx, "github", "")
+	require.NoError(t, err)
+	require.Equal(t, token, kept)
+
+	require.ErrorAs(t, github.Refused(ctx, "github", token), &required)
+	_, err = github.Token(ctx, "github", "")
+	require.ErrorAs(t, err, &required)
+
+	obo := *user
+	obo.ActorSubject = "session-agent"
+	require.ErrorIs(t, github.Refused(handler.ContextWithUserInfo(t.Context(), &obo), "github", token), ErrUnverifiedCaller)
 }
