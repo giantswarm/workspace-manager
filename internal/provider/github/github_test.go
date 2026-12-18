@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/giantswarm/gitops-commit/forge"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
@@ -102,22 +103,34 @@ func TestATopicGainedIsSelectedByTheNextListing(t *testing.T) {
 func TestRenewsTheInstallationTokenBeforeExpiry(t *testing.T) {
 	s := githubtest.NewServer(t)
 	s.Put(provider.Item{Owner: "acme", Name: "api"})
-	k := instance(t, s)
+	type listingKey struct{}
+	var mintingListings []string
+	client := &http.Client{Transport: roundTripperFunc(func(request *http.Request) (*http.Response, error) {
+		if request.Method == http.MethodPost {
+			listing, _ := request.Context().Value(listingKey{}).(string)
+			mintingListings = append(mintingListings, listing)
+		}
+		return http.DefaultTransport.RoundTrip(request)
+	})}
+	k, err := github.Factory(github.Options{Clock: s.Clock, HTTP: client})(s.Values())
+	require.NoError(t, err)
 	cred := credential(t, k, s, "acme")
-	list := func() {
+	list := func(name string) {
 		t.Helper()
-		_, err := k.List(context.Background(), cred, "acme")
+		ctx := context.WithValue(t.Context(), listingKey{}, name)
+		_, err := k.List(ctx, cred, "acme")
 		require.NoError(t, err)
 	}
 
-	list()
+	list("first listing")
 	s.Clock.Advance(30 * time.Minute)
-	list()
+	list("cached token")
 	assert.Equal(t, 1, s.Minted(), "the hour-long token serves half an hour in")
 	s.Clock.Advance(26 * time.Minute)
-	list()
+	list("renewal")
 	assert.Equal(t, 2, s.Minted(), "renewed five minutes before its expiry")
 	assert.Equal(t, 3, s.Listed(), "each listing after the freshness passed went to the API")
+	require.Equal(t, []string{"first listing", "renewal"}, mintingListings)
 }
 
 func TestNotInstalled(t *testing.T) {
@@ -179,12 +192,21 @@ func TestRateLimits(t *testing.T) {
 		assert.Equal(t, []time.Duration{43 * time.Second}, s.Clock.Slept(), "a second past the reset")
 	})
 
-	t.Run("a secondary limit without headers waits a minute", func(t *testing.T) {
+	t.Run("a repeated secondary limit without headers backs off", func(t *testing.T) {
 		s, k, cred := setup(t)
-		s.LimitNext(1, githubtest.Limit{Status: http.StatusForbidden, Message: "You have exceeded a secondary rate limit. Please wait a few minutes before you try again."})
-		_, err := k.List(context.Background(), cred, "acme")
+		s.LimitNext(2, githubtest.Limit{Status: http.StatusForbidden, Message: "You have exceeded a secondary rate limit. Please wait a few minutes before you try again."})
+		_, err := k.List(t.Context(), cred, "acme")
 		require.NoError(t, err)
-		assert.Equal(t, []time.Duration{time.Minute}, s.Clock.Slept())
+		assert.Equal(t, []time.Duration{time.Minute, 2 * time.Minute}, s.Clock.Slept())
+	})
+
+	t.Run("a Retry-After HTTP date is waited out", func(t *testing.T) {
+		s, k, cred := setup(t)
+		retryAt := s.Clock.Now().Add(13 * time.Second).UTC().Format(http.TimeFormat)
+		s.LimitNext(1, githubtest.Limit{Status: http.StatusTooManyRequests, Header: http.Header{"Retry-After": {retryAt}}})
+		_, err := k.List(t.Context(), cred, "acme")
+		require.NoError(t, err)
+		assert.Equal(t, []time.Duration{13 * time.Second}, s.Clock.Slept())
 	})
 
 	t.Run("a reset too far off fails with the limit", func(t *testing.T) {
@@ -229,7 +251,6 @@ func TestRateLimits(t *testing.T) {
 		s.LimitNext(1, githubtest.Limit{Status: http.StatusTooManyRequests, Header: http.Header{"Retry-After": {"30"}}, Message: "Slow down."})
 		_, err = k.List(ctx, cred, "acme")
 		require.ErrorIs(t, err, context.Canceled)
-		assert.Contains(t, err.Error(), "while waiting out a rate limit")
 		assert.Empty(t, s.Clock.Slept())
 	})
 
@@ -237,8 +258,9 @@ func TestRateLimits(t *testing.T) {
 		s, k, cred := setup(t)
 		s.LimitNext(1, githubtest.Limit{Status: http.StatusForbidden, Message: "Resource not accessible by integration"})
 		_, err := k.List(context.Background(), cred, "acme")
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "403 Forbidden Resource not accessible by integration")
+		var authError *forge.AuthError
+		require.ErrorAs(t, err, &authError)
+		assert.Equal(t, http.StatusForbidden, authError.Status)
 		assert.NotContains(t, err.Error(), "rate limit")
 		assert.Empty(t, s.Clock.Slept())
 	})

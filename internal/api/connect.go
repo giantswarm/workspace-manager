@@ -12,7 +12,7 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 
-	"github.com/giantswarm/workspace-manager/internal/forgeauth"
+	githubgrants "github.com/giantswarm/workspace-manager/internal/provider/github/grants"
 )
 
 type URLElicitor = urlelicitationmcpgo.Elicitor[*providers.UserInfo]
@@ -32,7 +32,7 @@ func connectRetry(elicitor *URLElicitor) mcpserver.ToolHandlerMiddleware {
 					if answer.Action != mcp.ElicitationResponseActionAccept {
 						return mcp.NewToolResultError("GitHub connection was not accepted."), nil
 					}
-					ctx = forgeauth.WithAccepted(ctx)
+					ctx = githubgrants.WithAccepted(ctx)
 				}
 			}
 			return next(ctx, request)
@@ -52,7 +52,7 @@ func providerError(ctx context.Context, request mcp.CallToolRequest, elicitor *U
 			Message: "Connect GitHub to let workspace-manager check repository access as you.",
 		}, nil)
 	}
-	if errors.Is(err, forgeauth.ErrUnverifiedCaller) {
+	if errors.Is(err, githubgrants.ErrUnverifiedCaller) {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 	return mcp.NewToolResultError(operation + ": provider authorization or access check failed"), nil

@@ -19,9 +19,9 @@ import (
 
 	"github.com/giantswarm/mcp-oauth/thirdparty"
 
-	"github.com/giantswarm/workspace-manager/internal/forgeauth"
 	"github.com/giantswarm/workspace-manager/internal/muster"
 	"github.com/giantswarm/workspace-manager/internal/provider"
+	githubgrants "github.com/giantswarm/workspace-manager/internal/provider/github/grants"
 	"github.com/giantswarm/workspace-manager/internal/workspace"
 )
 
@@ -46,7 +46,7 @@ type ProvidersResult struct {
 }
 
 // addProviderTools registers list_providers.
-func addProviderTools(s *mcpserver.MCPServer, instances []provider.Instance, grants muster.Grants, github *forgeauth.GitHub) {
+func addProviderTools(s *mcpserver.MCPServer, instances []provider.Instance, grants muster.Grants, github *githubgrants.GitHub) {
 	s.AddTool(mcp.NewTool("list_providers",
 		tooldescmcpgo.Describe("List the installation's workspace providers, each with its kind and whether its App is connected.",
 			"With its host and the account you are signed in as on each connected one. A sign-in the provider refuses shows as not connected."),
@@ -57,7 +57,7 @@ func addProviderTools(s *mcpserver.MCPServer, instances []provider.Instance, gra
 		if user, err := callerIdentity(ctx); err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		} else if user.IsOBO() {
-			return mcp.NewToolResultError(forgeauth.ErrUnverifiedCaller.Error()), nil
+			return mcp.NewToolResultError(githubgrants.ErrUnverifiedCaller.Error()), nil
 		}
 		list := make([]ProviderStatus, len(instances))
 		var wg sync.WaitGroup
@@ -134,7 +134,7 @@ type OwnersResult struct {
 }
 
 // addOwnersTool registers list_owners.
-func addOwnersTool(s *mcpserver.MCPServer, store *workspace.Store, instances []provider.Instance, grants muster.Grants, github *forgeauth.GitHub, elicitor *URLElicitor) {
+func addOwnersTool(s *mcpserver.MCPServer, store *workspace.Store, instances []provider.Instance, grants muster.Grants, github *githubgrants.GitHub, elicitor *URLElicitor) {
 	s.AddTool(mcp.NewTool("list_owners",
 		tooldescmcpgo.Describe("List the owners you reach on a provider instance, which a workspace's source picks repositories from.",
 			"The organizations, groups and user account, fetched with your own sign-in and sorted by name; without your grant of the provider's App, how to grant it."),
@@ -155,7 +155,7 @@ func addOwnersTool(s *mcpserver.MCPServer, store *workspace.Store, instances []p
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 		if user.IsOBO() {
-			return mcp.NewToolResultError(forgeauth.ErrUnverifiedCaller.Error()), nil
+			return mcp.NewToolResultError(githubgrants.ErrUnverifiedCaller.Error()), nil
 		}
 		i := slices.IndexFunc(instances, func(p provider.Instance) bool { return p.Name == in.Provider })
 		if i < 0 {

@@ -20,7 +20,7 @@ import (
 	mcpserver "github.com/mark3labs/mcp-go/server"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
-	"github.com/giantswarm/workspace-manager/internal/forgeauth"
+	githubgrants "github.com/giantswarm/workspace-manager/internal/provider/github/grants"
 )
 
 const httpShutdownTimeout = 15 * time.Second
@@ -38,7 +38,7 @@ type Config struct {
 	// App muster attaches to the call (muster.GrantHeader). It needs OAuth,
 	// which validates the person's Dex ID token.
 	Grants *Grants
-	GitHub *forgeauth.GitHub
+	GitHub *githubgrants.GitHub
 	// JWKS, when set, publishes the workspace grant's verification keys at
 	// grant.JWKSPath.
 	JWKS http.Handler

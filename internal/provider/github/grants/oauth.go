@@ -1,4 +1,5 @@
-package forgeauth
+// Package grants manages GitHub OAuth grants for workspace provider access.
+package grants
 
 import (
 	"context"
@@ -24,6 +25,7 @@ type GitHub struct {
 	Instance         string
 	ClientID         string
 	ClientSecretFile string
+	HTTPClient       *http.Client
 
 	runtime *oauthconfig.Runtime
 	grants  *thirdparty.Grants
@@ -69,6 +71,7 @@ func (g *GitHub) Mount(mux *http.ServeMux, runtime *oauthconfig.Runtime, issuer 
 	}
 	app, err := github.NewProvider(&github.Config{
 		ClientID: g.ClientID, ClientSecret: strings.TrimSpace(string(secret)), RedirectURL: redirectURL,
+		HTTPClient: g.HTTPClient,
 	})
 	if err != nil {
 		return err

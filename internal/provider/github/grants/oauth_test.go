@@ -1,4 +1,4 @@
-package forgeauth
+package grants
 
 import (
 	"testing"

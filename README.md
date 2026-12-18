@@ -528,7 +528,7 @@ volume mounted at `--volume`:
 
 - `cmd/`: the CLI (`serve`, `sync`, `version`); every flag also reads an environment variable.
 - `internal/server`: the HTTP listener, the OAuth resource server, muster's provider grants and the caller's identity on each request; `routes.go` is the one place every route is registered.
-- `internal/forgeauth`: workspace-manager's GitHub App and the caller's stored third-party grant.
+- `internal/provider/github/grants`: workspace-manager's GitHub App callback and the caller's stored GitHub OAuth grant.
 - `api/v1alpha1`: the Workspace API; `make generate` writes its deepcopy functions and the CRD the chart ships (`helm/workspace-manager/files/crds`).
 - `internal/workspace`: the Organization check, the provider validation, the Workspace store every tool reads and writes through, the selection a workspace's sources resolve to from the providers' listings (with why each repository is in), the last sync's manifest, and the volume's CSI handle.
 - `internal/controller`: the manager's controller, leader-elected among the replicas, watching the Workspaces of the workspaces' namespace and their sync Jobs: it runs each Workspace's sync cycle (the triggers, the no-op check, the selection and the credentials, the Job from the chart's template, the outcome from the manifest), sizes, claims and grows the volume from the installation's StorageClass, hands the Job kagent's Sessions for the session directories' cleanup, runs a deleted Workspace's cleanup to its last directory before its volume goes, and writes the Workspace's status, which nothing else writes.

@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,6 +24,8 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/baggage"
 	"go.opentelemetry.io/otel/propagation"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
@@ -61,15 +64,32 @@ func TestLoadProvidersNone(t *testing.T) {
 	assert.Empty(t, instances)
 }
 
-func TestProviderAPIRequestCreatesClientSpanWithoutPropagatingContext(t *testing.T) {
+func TestProviderAPIRecordsPaginationAndRetriesWithoutPropagatingContext(t *testing.T) {
 	propagator := otel.GetTextMapPropagator()
 	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(propagation.TraceContext{}, propagation.Baggage{}))
 	t.Cleanup(func() { otel.SetTextMapPropagator(propagator) })
 
-	requests := make(chan *http.Request, 1)
+	meterProvider := otel.GetMeterProvider()
+	reader := sdkmetric.NewManualReader()
+	testMeterProvider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	otel.SetMeterProvider(testMeterProvider)
+	t.Cleanup(func() {
+		otel.SetMeterProvider(meterProvider)
+		assert.NoError(t, testMeterProvider.Shutdown(context.Background()))
+	})
+
+	requests := make(chan *http.Request, 4)
+	var secondPageAttempts atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 		requests <- request
-		_, _ = w.Write([]byte(`{"login":"alice"}`))
+		if request.URL.Query().Get("page") == "1" {
+			w.Header().Set("Link", `<?page=2>; rel="next"`)
+		} else if secondPageAttempts.Add(1) == 1 {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		_, _ = w.Write([]byte(`{"installations":[{"account":{"login":"alice","type":"User"}}]}`))
 	}))
 	t.Cleanup(server.Close)
 	path := filepath.Join(t.TempDir(), "providers.yaml")
@@ -92,19 +112,39 @@ providers:
 	ctx, parent := tracerProvider.Tracer("test").Start(baggage.ContextWithBaggage(t.Context(), metadata), "tool.authorize_workspace")
 	defer parent.End()
 	credential := oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "provider-token"})
-	person, err := instances[0].Person(ctx, credential)
+	accounts, err := instances[0].Owners(ctx, credential)
 	require.NoError(t, err)
-	require.Equal(t, "alice", person)
-	require.Len(t, requests, 1)
-	request := <-requests
-	require.Equal(t, "/api/v3/user", request.URL.Path)
-	require.Equal(t, "Bearer provider-token", request.Header.Get("Authorization"))
-	require.Empty(t, request.Header.Get("Traceparent"))
-	require.Empty(t, request.Header.Get("Baggage"))
+	require.Len(t, accounts, 2)
+	require.Len(t, requests, 3)
+	for range 3 {
+		request := <-requests
+		require.Equal(t, "/api/v3/user/installations", request.URL.Path)
+		require.Equal(t, "Bearer provider-token", request.Header.Get("Authorization"))
+		require.Empty(t, request.Header.Get("Traceparent"))
+		require.Empty(t, request.Header.Get("Baggage"))
+	}
 	spans := recorder.Ended()
-	require.Len(t, spans, 1)
-	require.Equal(t, trace.SpanKindClient, spans[0].SpanKind())
-	require.Equal(t, parent.SpanContext().SpanID(), spans[0].Parent().SpanID())
+	require.Len(t, spans, 3)
+	for _, span := range spans {
+		require.Equal(t, trace.SpanKindClient, span.SpanKind())
+		require.Equal(t, parent.SpanContext().SpanID(), span.Parent().SpanID())
+	}
+
+	var data metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(t.Context(), &data))
+	var observations uint64
+	for _, scope := range data.ScopeMetrics {
+		for _, metric := range scope.Metrics {
+			if metric.Name == "http.client.request.duration" {
+				histogram, ok := metric.Data.(metricdata.Histogram[float64])
+				require.True(t, ok)
+				for _, point := range histogram.DataPoints {
+					observations += point.Count
+				}
+			}
+		}
+	}
+	require.EqualValues(t, 3, observations)
 }
 
 // TestServeStorageClassFlag: --storage-class is empty by default (the

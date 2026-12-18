@@ -153,43 +153,33 @@ func (k *Kind) SecretRefs() []provider.SecretRef {
 // Person implements provider.Kind: the login GET /user answers for the
 // person's user-to-server token.
 func (k *Kind) Person(ctx context.Context, cred oauth2.TokenSource) (string, error) {
-	var user struct {
-		Login string `json:"login"`
-	}
-	if err := k.get(ctx, cred, "/user", &user); err != nil {
+	remote, err := k.remoteFor(ctx, cred)
+	if err != nil {
 		return "", err
 	}
-	if user.Login == "" {
-		return "", errors.New("GET /user: no login in the answer")
-	}
-	return user.Login, nil
+	login, err := remote.AuthenticatedUserLogin(ctx)
+	return login, credentialError(err)
 }
 
 // Owners implements provider.Kind: the accounts of the App's installations
 // the person's user-to-server token can access (GET /user/installations),
 // which are the owners the App's installation token lists.
 func (k *Kind) Owners(ctx context.Context, cred oauth2.TokenSource) ([]provider.Owner, error) {
-	type page struct {
-		Installations []struct {
-			Account struct {
-				Login string `json:"login"`
-				Type  string `json:"type"`
-			} `json:"account"`
-		} `json:"installations"`
-	}
-	pages, err := getPages[page](ctx, k, cred, k.api.String()+"/user/installations?per_page="+strconv.Itoa(perPage))
+	remote, err := k.remoteFor(ctx, cred)
 	if err != nil {
-		return nil, fmt.Errorf("listing the owners: %w", err)
+		return nil, err
 	}
-	var owners []provider.Owner
-	for _, p := range pages {
-		for _, in := range p.Installations {
-			kind := provider.OwnerOrganization
-			if in.Account.Type == "User" {
-				kind = provider.OwnerUser
-			}
-			owners = append(owners, provider.Owner{Name: in.Account.Login, Kind: kind})
+	accounts, err := remote.ListUserInstallationAccounts(ctx)
+	if err != nil {
+		return nil, credentialError(err)
+	}
+	owners := make([]provider.Owner, 0, len(accounts))
+	for _, account := range accounts {
+		kind := provider.OwnerOrganization
+		if account.Type == "User" {
+			kind = provider.OwnerUser
 		}
+		owners = append(owners, provider.Owner{Name: account.Login, Kind: kind})
 	}
 	return owners, nil
 }
@@ -221,23 +211,21 @@ func (k *Kind) List(ctx context.Context, cred oauth2.TokenSource, owner string) 
 	return k.cache.Get(ctx, owner, func() ([]provider.Item, error) { return k.list(ctx, cred, owner) })
 }
 
-// list pages through the installation's repositories, perPage a call.
 func (k *Kind) list(ctx context.Context, cred oauth2.TokenSource, owner string) ([]provider.Item, error) {
-	type page struct {
-		Repositories []repository `json:"repositories"`
-	}
-	pages, err := getPages[page](ctx, k, cred, k.api.String()+"/installation/repositories?per_page="+strconv.Itoa(perPage))
+	remote, err := k.remoteFor(ctx, cred)
 	if err != nil {
-		return nil, fmt.Errorf("listing %s: %w", owner, err)
+		return nil, err
 	}
-	var items []provider.Item
-	for _, p := range pages {
-		for _, r := range p.Repositories {
-			if !strings.EqualFold(r.Owner.Login, owner) {
-				return nil, fmt.Errorf("listing %s: the credential is the App's installation on %s", owner, r.Owner.Login)
-			}
-			items = append(items, r.item(owner))
+	repositories, err := remote.ListInstallationRepositories(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("listing %s: %w", owner, credentialError(err))
+	}
+	items := make([]provider.Item, 0, len(repositories))
+	for _, repository := range repositories {
+		if !strings.EqualFold(repository.Repository.Owner, owner) {
+			return nil, fmt.Errorf("listing %s: the credential is the App's installation on %s", owner, repository.Repository.Owner)
 		}
+		items = append(items, repositoryItem(owner, repository))
 	}
 	return items, nil
 }
@@ -247,8 +235,7 @@ func (k *Kind) list(ctx context.Context, cred oauth2.TokenSource, owner string) 
 // an owner with more repositories than a page holds.
 const perPage = 100
 
-// concurrency bounds the requests one call has in flight: the pages of a
-// listing, the repositories asked for one by one.
+// concurrency bounds individual repository requests in one access check.
 const concurrency = 8
 
 // Readable implements provider.Kind with the person's user-to-server token,
@@ -295,7 +282,7 @@ func (k *Kind) Readable(ctx context.Context, cred oauth2.TokenSource, owner stri
 // readEach asks for each of owner's repositories named in names on its own,
 // concurrently: those the person reads, in the order of names.
 func (k *Kind) readEach(ctx context.Context, cred oauth2.TokenSource, owner string, names []string) ([]provider.Item, error) {
-	reader, err := k.repositoryReaderFor(cred)
+	reader, err := k.remoteFor(ctx, cred)
 	if err != nil {
 		return nil, err
 	}
@@ -316,11 +303,8 @@ func (k *Kind) readEach(ctx context.Context, cred oauth2.TokenSource, owner stri
 			case !readable:
 				return nil
 			}
-			found[i] = &provider.Item{
-				Owner: owner, Name: metadata.Repository.Name, Language: metadata.Language, Topics: metadata.Topics,
-				Archived: metadata.Archived, Fork: metadata.Fork, LastChange: metadata.PushedAt, SizeKiB: metadata.SizeKiB,
-				CloneURL: metadata.CloneURL, DefaultBranch: metadata.DefaultBranch,
-			}
+			item := repositoryItem(owner, metadata)
+			found[i] = &item
 			return nil
 		})
 	}
@@ -336,7 +320,14 @@ func (k *Kind) readEach(ctx context.Context, cred oauth2.TokenSource, owner stri
 	return items, nil
 }
 
-func (k *Kind) repositoryReaderFor(credential oauth2.TokenSource) (*forgegithub.Remote, error) {
+func (k *Kind) remoteFor(ctx context.Context, credential oauth2.TokenSource) (*forgegithub.Remote, error) {
+	if installation, ok := credential.(*installationTokens); ok {
+		token, err := installation.tokenForContext(ctx)
+		if err != nil {
+			return nil, err
+		}
+		credential = oauth2.StaticTokenSource(token)
+	}
 	client := *k.http
 	if credential != nil {
 		client.Transport = &oauth2.Transport{Base: client.Transport, Source: credential}
@@ -359,125 +350,40 @@ func (k *Kind) repositoryReaderFor(credential oauth2.TokenSource) (*forgegithub.
 	return forgegithub.NewWithClient(&client, gogithub.WithURLs(&apiURL, nil), gogithub.WithDisableRateLimitCheck())
 }
 
-// listAs pages through owner's repositories as cred sees them: an
-// organization's every type, else, on a 404, a user account's.
 func (k *Kind) listAs(ctx context.Context, cred oauth2.TokenSource, owner string) ([]provider.Item, bool, error) {
-	query := "/repos?type=all&per_page=" + strconv.Itoa(perPage)
-	items, err := k.listPages(ctx, cred, owner, "/orgs/"+url.PathEscape(owner)+query)
-	var se *statusError
-	if !errors.As(err, &se) || se.status != http.StatusNotFound {
-		return items, false, err
-	}
-	items, err = k.listPages(ctx, cred, owner, "/users/"+url.PathEscape(owner)+query)
-	return items, true, err
-}
-
-func (k *Kind) listPages(ctx context.Context, cred oauth2.TokenSource, owner, path string) ([]provider.Item, error) {
-	pages, err := getPages[[]repository](ctx, k, cred, k.api.String()+path)
+	remote, err := k.remoteFor(ctx, cred)
 	if err != nil {
-		return nil, fmt.Errorf("listing %s: %w", owner, err)
+		return nil, false, err
 	}
-	var items []provider.Item
-	for _, page := range pages {
-		for _, r := range page {
-			items = append(items, r.item(owner))
-		}
-	}
-	return items, nil
-}
-
-// getPages GETs every page of the listing at first, in order. The first
-// page's `Link` header names the last one: the pages between are fetched
-// concurrently, by their number. Without a last link the pages are followed
-// one after the other.
-func getPages[P any](ctx context.Context, k *Kind, cred oauth2.TokenSource, first string) ([]P, error) {
-	pages := make([]P, 1)
-	header, err := k.getPage(ctx, cred, first, &pages[0])
+	repositories, user, err := remote.OwnerRepositories(ctx, owner)
 	if err != nil {
-		return nil, err
+		return nil, user, fmt.Errorf("listing %s: %w", owner, credentialError(err))
 	}
-	last, n := lastLink(header.Get("Link"))
-	if n == 0 {
-		for next := nextLink(header.Get("Link")); next != ""; next = nextLink(header.Get("Link")) {
-			pages = append(pages, *new(P))
-			if header, err = k.getPage(ctx, cred, next, &pages[len(pages)-1]); err != nil {
-				return nil, err
-			}
-		}
-		return pages, nil
+	items := make([]provider.Item, 0, len(repositories))
+	for _, repository := range repositories {
+		items = append(items, repositoryItem(owner, repository))
 	}
-	pages = slices.Grow(pages, n-1)[:n]
-	g, gctx := errgroup.WithContext(ctx)
-	g.SetLimit(concurrency)
-	for i := 2; i <= n; i++ {
-		u := *last
-		q := u.Query()
-		q.Set("page", strconv.Itoa(i))
-		u.RawQuery = q.Encode()
-		g.Go(func() error {
-			_, err := k.getPage(gctx, cred, u.String(), &pages[i-1])
-			return err
-		})
-	}
-	return pages, g.Wait()
+	return items, user, nil
 }
 
-// repository is what the listing reads of a repository; `size` is in KiB.
-type repository struct {
-	Name  string `json:"name"`
-	Owner struct {
-		Login string `json:"login"`
-	} `json:"owner"`
-	Language      string    `json:"language"`
-	Topics        []string  `json:"topics"`
-	Archived      bool      `json:"archived"`
-	Fork          bool      `json:"fork"`
-	PushedAt      time.Time `json:"pushed_at"`
-	Size          int64     `json:"size"`
-	CloneURL      string    `json:"clone_url"`
-	DefaultBranch string    `json:"default_branch"`
-}
-
-func (r repository) item(owner string) provider.Item {
+func repositoryItem(owner string, metadata forge.RepositoryMetadata) provider.Item {
 	return provider.Item{
-		Owner:         owner,
-		Name:          r.Name,
-		Language:      r.Language,
-		Topics:        r.Topics,
-		Archived:      r.Archived,
-		Fork:          r.Fork,
-		LastChange:    r.PushedAt,
-		SizeKiB:       r.Size,
-		CloneURL:      r.CloneURL,
-		DefaultBranch: r.DefaultBranch,
+		Owner: owner, Name: metadata.Repository.Name, Language: metadata.Language, Topics: metadata.Topics,
+		Archived: metadata.Archived, Fork: metadata.Fork, LastChange: metadata.PushedAt, SizeKiB: metadata.SizeKiB,
+		CloneURL: metadata.CloneURL, DefaultBranch: metadata.DefaultBranch,
 	}
 }
 
-func (k *Kind) get(ctx context.Context, cred oauth2.TokenSource, path string, out any) error {
-	_, err := k.getPage(ctx, cred, k.api.String()+path, out)
+func credentialError(err error) error {
+	if auth, ok := errors.AsType[*forge.AuthError](err); ok && auth.Status == http.StatusUnauthorized {
+		return errors.Join(provider.ErrCredentialRefused, err)
+	}
 	return err
-}
-
-// getPage GETs one page and returns the answer's header, which links the
-// listing's other pages.
-func (k *Kind) getPage(ctx context.Context, cred oauth2.TokenSource, u string, out any) (http.Header, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-	if err != nil {
-		return nil, err
-	}
-	if cred != nil {
-		tok, err := cred.Token()
-		if err != nil {
-			return nil, fmt.Errorf("credential: %w", err)
-		}
-		req.Header.Set("Authorization", "Bearer "+tok.AccessToken)
-	}
-	return k.do(req, http.StatusOK, out)
 }
 
 // A rate limit is waited out as GitHub says: `Retry-After` on a secondary
 // limit, the primary limit's reset time once `x-ratelimit-remaining` is 0,
-// else a minute. A wait beyond maxRateLimitWait, or more than rateLimitRetries
+// else exponential backoff from a minute. A wait beyond maxRateLimitWait, or more than rateLimitRetries
 // of them, fails the call with the limit instead, for the caller's next cycle.
 const (
 	maxRateLimitWait = 5 * time.Minute
@@ -504,7 +410,7 @@ func (transport rateLimitTransport) RoundTrip(request *http.Request) (*http.Resp
 			return nil, err
 		}
 		message := readErrorMessage(bytes.NewReader(prefix))
-		wait, limited := rateLimitWait(resp, message, transport.clock.Now())
+		wait, limited := rateLimitWait(resp, message, transport.clock.Now(), attempt)
 		if !limited {
 			resp.Body = struct {
 				io.Reader
@@ -513,7 +419,7 @@ func (transport rateLimitTransport) RoundTrip(request *http.Request) (*http.Resp
 			return resp, nil
 		}
 		_ = resp.Body.Close()
-		limitError := &statusError{method: req.Method, path: req.URL.Path, status: resp.StatusCode, message: message, limited: true, resetIn: wait}
+		limitError := &rateLimitError{method: req.Method, path: req.URL.Path, status: resp.StatusCode, message: message, resetIn: wait}
 		if attempt == rateLimitRetries || wait > maxRateLimitWait || (request.Body != nil && request.GetBody == nil) {
 			return nil, limitError
 		}
@@ -530,18 +436,6 @@ func (transport rateLimitTransport) RoundTrip(request *http.Request) (*http.Resp
 	}
 }
 
-func (k *Kind) do(req *http.Request, want int, out any) (http.Header, error) {
-	resp, err := k.http.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != want {
-		return nil, &statusError{method: req.Method, path: req.URL.Path, status: resp.StatusCode, message: readErrorMessage(io.LimitReader(resp.Body, 1<<20))}
-	}
-	return resp.Header, json.NewDecoder(resp.Body).Decode(out)
-}
-
 func readErrorMessage(body io.Reader) string {
 	var response struct {
 		Message string `json:"message"`
@@ -552,12 +446,16 @@ func readErrorMessage(body io.Reader) string {
 
 // rateLimitWait reads a rate-limited answer's wait: false for any other
 // answer.
-func rateLimitWait(resp *http.Response, message string, now time.Time) (time.Duration, bool) {
+func rateLimitWait(resp *http.Response, message string, now time.Time, attempt int) (time.Duration, bool) {
 	if resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusTooManyRequests {
 		return 0, false
 	}
-	if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil {
-		return time.Duration(s) * time.Second, true
+	retryAfter := resp.Header.Get("Retry-After")
+	if seconds, err := strconv.ParseUint(retryAfter, 10, 64); err == nil {
+		return time.Duration(min(seconds, uint64(maxRateLimitWait/time.Second)+1)) * time.Second, true
+	}
+	if retryAt, err := http.ParseTime(retryAfter); err == nil {
+		return max(retryAt.Sub(now), 0), true
 	}
 	if resp.Header.Get("X-RateLimit-Remaining") == "0" {
 		if reset, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil {
@@ -565,72 +463,21 @@ func rateLimitWait(resp *http.Response, message string, now time.Time) (time.Dur
 			return max(time.Unix(reset, 0).Sub(now), 0) + time.Second, true
 		}
 	}
-	if strings.Contains(strings.ToLower(message), "rate limit") {
-		return time.Minute, true
+	if resp.StatusCode == http.StatusTooManyRequests || strings.Contains(strings.ToLower(message), "rate limit") {
+		return time.Minute << attempt, true
 	}
 	return 0, false
 }
 
-// nextLink extracts rel="next" from a Link header.
-func nextLink(header string) string {
-	return link(header, "next")
-}
-
-// lastLink is rel="last" of a Link header and the page number it carries; 0
-// without one.
-func lastLink(header string) (*url.URL, int) {
-	u, err := url.Parse(link(header, "last"))
-	if err != nil || u.Host == "" {
-		return nil, 0
-	}
-	n, err := strconv.Atoi(u.Query().Get("page"))
-	if err != nil || n < 2 {
-		return nil, 0
-	}
-	return u, n
-}
-
-// link extracts the URL of relation rel from a Link header, empty without
-// one.
-func link(header, rel string) string {
-	for _, part := range strings.Split(header, ",") {
-		segs := strings.Split(part, ";")
-		if len(segs) < 2 {
-			continue
-		}
-		for _, s := range segs[1:] {
-			if strings.TrimSpace(s) == `rel="`+rel+`"` {
-				return strings.Trim(strings.TrimSpace(segs[0]), "<>")
-			}
-		}
-	}
-	return ""
-}
-
-// statusError is an API answer other than the one expected; a rate limit
-// says when it resets.
-type statusError struct {
+type rateLimitError struct {
 	method, path string
 	status       int
 	message      string
-	limited      bool
 	resetIn      time.Duration
 }
 
-// Unwrap makes a 401 an ErrCredentialRefused.
-func (e *statusError) Unwrap() error {
-	if e.status == http.StatusUnauthorized {
-		return provider.ErrCredentialRefused
-	}
-	return nil
-}
-
-func (e *statusError) Error() string {
-	s := fmt.Sprintf("%s %s: %d %s %s", e.method, e.path, e.status, http.StatusText(e.status), e.message)
-	if e.limited {
-		s += fmt.Sprintf(" (rate limit resets in %s)", e.resetIn)
-	}
-	return s
+func (e *rateLimitError) Error() string {
+	return fmt.Sprintf("%s %s: %d %s %s (rate limit resets in %s)", e.method, e.path, e.status, http.StatusText(e.status), e.message, e.resetIn)
 }
 
 // UsesPublicEndpoints reports whether OAuth tokens from GitHub.com can be sent to this instance.

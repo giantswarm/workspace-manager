@@ -28,9 +28,9 @@ import (
 
 	"github.com/giantswarm/workspace-manager/internal/api"
 	"github.com/giantswarm/workspace-manager/internal/authorize"
-	"github.com/giantswarm/workspace-manager/internal/forgeauth"
 	"github.com/giantswarm/workspace-manager/internal/grant"
 	"github.com/giantswarm/workspace-manager/internal/provider"
+	githubgrants "github.com/giantswarm/workspace-manager/internal/provider/github/grants"
 	"github.com/giantswarm/workspace-manager/internal/workspace"
 )
 
@@ -43,7 +43,7 @@ func TestGitHubAuthorizationStartsInBrowser(t *testing.T) {
 	config := idp.config(t)
 	secret := filepath.Join(t.TempDir(), "client-secret")
 	require.NoError(t, os.WriteFile(secret, []byte("fixture-client-secret"), 0o600))
-	github := &forgeauth.GitHub{Instance: "github", ClientID: "fixture-client", ClientSecretFile: secret}
+	github := &githubgrants.GitHub{Instance: "github", ClientID: "fixture-client", ClientSecretFile: secret}
 	server, err := New(Config{OAuth: &config, GitHub: github}, api.NewMCPServer(api.Config{}, "test"), quiet())
 	require.NoError(t, err)
 	t.Cleanup(func() { server.oauth.shutdown(context.WithoutCancel(t.Context())) })
@@ -55,7 +55,7 @@ func TestGitHubAuthorizationStartsInBrowser(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "legacy", token)
 
-	ctx = forgeauth.WithAccepted(ctx)
+	ctx = githubgrants.WithAccepted(ctx)
 	token, err = github.Token(ctx, "github", "legacy")
 	require.Empty(t, token)
 	var required *thirdparty.AuthorizationRequiredError
@@ -73,7 +73,7 @@ func TestGitHubAuthorizationStartsInBrowser(t *testing.T) {
 
 	user.ActorSubject = "session-agent"
 	token, err = github.Token(ctx, "github", "legacy")
-	require.ErrorIs(t, err, forgeauth.ErrUnverifiedCaller)
+	require.ErrorIs(t, err, githubgrants.ErrUnverifiedCaller)
 	require.Empty(t, token)
 }
 
@@ -86,7 +86,7 @@ func TestGitHubAuthorizationOnTheWire(t *testing.T) {
 	config := idp.config(t)
 	secret := filepath.Join(t.TempDir(), "client-secret")
 	require.NoError(t, os.WriteFile(secret, []byte("fixture-client-secret"), 0o600))
-	github := &forgeauth.GitHub{Instance: "github", ClientID: "fixture-client", ClientSecretFile: secret}
+	github := &githubgrants.GitHub{Instance: "github", ClientID: "fixture-client", ClientSecretFile: secret}
 	sealer, err := oauthconfig.NewRequestStateSealerFromEnv()
 	require.NoError(t, err)
 	elicitor, err := urlelicitationmcpgo.New(sealer)

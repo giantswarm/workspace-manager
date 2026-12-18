@@ -5,10 +5,8 @@
 // host, a file service) and tells the manager what changed since a recorded
 // state. Everything a workspace needs from it goes through Kind: the listing,
 // the sync credential, the check of the person's token and the hosts that
-// token is set on at run time. The person's token itself is muster's grant,
-// never the manager's. A kind lives in its own package below this one and is
-// compiled in by internal/provider/kinds alone, so adding a kind is one
-// implementation and that one line, never a change anywhere else.
+// token is set on at run time. Callers supply the person's credential. Each
+// kind lives in its own package and is registered by internal/provider/kinds.
 package provider
 
 import (
@@ -21,8 +19,7 @@ import (
 )
 
 // ErrCredentialRefused is wrapped by a Kind's error when the provider refused
-// the credential itself (revoked, expired, unknown): for the person's token,
-// they grant the provider's App in muster again.
+// the credential itself because it was revoked, expired, or unknown.
 var ErrCredentialRefused = errors.New("the provider refused the credential")
 
 // Kind is one provider implementation, configured as one instance. Its parts
@@ -47,8 +44,8 @@ type Kind interface {
 	SyncCredential(ctx context.Context, secrets Secrets, owner string) (oauth2.TokenSource, error)
 
 	// Person is the account the person's token, cred, belongs to at the
-	// provider: muster attaches it to every call, and a token the provider
-	// refuses is an error wrapping ErrCredentialRefused.
+	// provider. A token the provider refuses is an error wrapping
+	// ErrCredentialRefused.
 	Person(ctx context.Context, cred oauth2.TokenSource) (string, error)
 
 	// Owners are the owners the person whose own token cred is can reach on
