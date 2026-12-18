@@ -267,7 +267,7 @@ grant:
   # elsewhere. Required with `signingKey`.
   agentNamespace: kagent
 
-mcp:
+mcp:  # @schema $ref: charts/helm-mcp-lib/schemas/mcp.schema.json; skipProperties: true
   # -- MCP endpoint path.
   path: /mcp
   # -- Host header values the MCP endpoint accepts besides loopback
@@ -318,6 +318,9 @@ oauth:
     # issuer; required with `authorizationServer.enabled` false, since MCP
     # clients find the authorization server here.
     authorizationServers: []  # @schema item: string
+    # -- Further protected resources on the main resource's origin, each by its
+    # full URL (`OAUTH_ADDITIONAL_RESOURCES`).
+    additionalResources: []  # @schema item: string
     # -- The issuers whose JWTs are accepted (`OAUTH_TRUSTED_ISSUERS`). A
     # trust anchor: set it only from the release's own values or a
     # GitOps-managed ConfigMap that only installation administrators write.
@@ -347,8 +350,27 @@ oauth:
     # Empty uses the deprecated `oauth.baseURL`, else
     # `https://<fullname>.<global.domain>`.
     issuer: ""
-    # -- OpenID Provider configuration from helm-mcp-lib. An empty map uses the compatibility settings below.
-    openIDProvider: {}  # @schema additionalProperties: true
+    # -- The OpenID Provider people sign in with, in helm-mcp-lib's layout
+    # (`type`, `issuer`, `client`, `scopes`, `connectorID`,
+    # `certificateAuthority`). Set, it replaces `upstream` and the deprecated
+    # `dex` keys and has the library render the OAuth settings. An empty map
+    # uses `upstream`.
+    openIDProvider: {}  # @schema $ref: charts/helm-mcp-lib/schemas/oauth.schema.json#/properties/authorizationServer/properties/openIDProvider; skipProperties: true
+    # -- Format of the access tokens this server issues
+    # (`OAUTH_ACCESS_TOKEN_FORMAT`): `opaque`, or `jwt`.
+    accessTokenFormat: opaque  # @schema $ref: charts/helm-mcp-lib/schemas/oauth.schema.json#/properties/authorizationServer/properties/accessTokenFormat
+    # -- IdP Authorization Servers whose ID-JAGs this server exchanges for its
+    # access tokens (`OAUTH_IDP_AUTHORIZATION_SERVERS`).
+    idPAuthorizationServers: []  # @schema $ref: charts/helm-mcp-lib/schemas/oauth.schema.json#/properties/authorizationServer/properties/idPAuthorizationServers
+    # -- Confidential clients registered out of band
+    # (`OAUTH_PRE_REGISTERED_CLIENTS`).
+    preRegisteredClients: []  # @schema $ref: charts/helm-mcp-lib/schemas/oauth.schema.json#/properties/authorizationServer/properties/preRegisteredClients
+    # -- Optional endpoints beside the always served revocation endpoint.
+    endpoints:
+      introspection: false
+      userinfo: false
+      clientConfiguration: false
+    # -- Deprecated: use `openIDProvider`; it wins when both are set.
     upstream:
       # -- The OpenID Provider people sign in with (`OAUTH_PROVIDER`): only
       # `dex`, since the caller's Organization is checked from Dex's ID
@@ -392,6 +414,9 @@ oauth:
       # -- Accept URL client IDs (client ID metadata documents)
       # (`OAUTH_ENABLE_CLIENT_ID_METADATA_DOCUMENTS`).
       enabled: true
+      # -- Pre-registered Client Identifier URLs
+      # (`OAUTH_PRE_REGISTERED_CLIENT_ID_METADATA_DOCUMENTS`).
+      preRegistered: []  # @schema $ref: charts/helm-mcp-lib/schemas/oauth.schema.json#/properties/authorizationServer/properties/clientIDMetadataDocuments/properties/preRegistered
     storage:
       # -- Token storage (`OAUTH_STORAGE_BACKEND`). Memory loses every
       # session on restart and is one replica's own (registered clients,
@@ -450,7 +475,7 @@ oauth:
   allowPublicClientRegistration: false
 
 muster:
-  mcpServer:
+  mcpServer:  # @schema $ref: charts/helm-mcp-lib/schemas/musterMCPServer.schema.json; skipProperties: true
     # -- Register this server with muster by rendering an
     # `mcpservers.muster.giantswarm.io` CR in the release namespace. Tools then
     # appear as `x_<name>_<tool>`.
@@ -494,10 +519,10 @@ muster:
         list_providers: Allow  # @schema enum: [Allow, Ask, Block]
         authorize_workspace: Allow  # @schema enum: [Allow, Ask, Block]
     # -- (int) How long muster waits for a tool's answer, in seconds (the
-    # MCPServer's `spec.timeout`, 1 to 300); unset keeps muster's default,
-    # 30 seconds. `authorize_workspace` bounds its access check at 20
-    # seconds by default, within muster's default.
-    timeout:  # @schema type: [integer, null]; minimum: 1; maximum: 300
+    # MCPServer's `spec.timeout`); 0 keeps muster's default, 30 seconds.
+    # `authorize_workspace` bounds its access check at 20 seconds by default,
+    # within muster's default.
+    timeout: 0
     # -- How muster authenticates to this server; rendered only with
     # `oauth.enabled`. `forwardToken` makes muster forward the session's Dex
     # id_token byte-identical (the SSO path this chart trusts through its
@@ -562,6 +587,13 @@ networkPolicy:
   # -- Deprecated: list the peers in `metricsPeers`. Additional namespaces
   # allowed to scrape the metrics port; each allows all its pods.
   metricsNamespaces: []
+  # -- Further ingress rules, each a NetworkPolicyIngressRule, written as given
+  # beside the rules the keys above render. The library's default rules are
+  # not used.
+  ingress: []  # @schema $ref: charts/helm-mcp-lib/schemas/networkPolicy.schema.json#/properties/ingress; default: []
+  # -- Further egress rules, each a NetworkPolicyEgressRule, written as given
+  # beside the rules the keys above render.
+  egress: []  # @schema $ref: charts/helm-mcp-lib/schemas/networkPolicy.schema.json#/properties/egress; default: []
 
 serviceAccount:
   # -- Create a ServiceAccount.
@@ -608,13 +640,13 @@ securityContext:
   seccompProfile:
     type: RuntimeDefault
 
-service:
+service:  # @schema $ref: charts/helm-mcp-lib/schemas/service.schema.json; skipProperties: true
   # -- Service type.
   type: ClusterIP
   # -- Service port (the container listens on 8080).
   port: 8080
 
-httpRoute:
+httpRoute:  # @schema $ref: charts/helm-mcp-lib/schemas/httpRoute.schema.json; skipProperties: true
   # -- Expose the service through a Gateway API HTTPRoute.
   enabled: false
   # -- parentRefs of the HTTPRoute (required when enabled).
@@ -641,7 +673,7 @@ resources:
     ephemeral-storage: 100Mi
 
 observability:
-  otel:
+  otel:  # @schema $ref: charts/helm-mcp-lib/schemas/otel.schema.json; skipProperties: true
     # -- OTLP collector URL for traces, e.g.
     # `http://otlp-gateway.kube-system.svc:4317` (gRPC) or
     # `https://tempo.example.com:4318` (with protocol `http/protobuf`). Empty
@@ -662,7 +694,7 @@ observability:
     sampler: parentbased_traceidratio
     # -- `OTEL_TRACES_SAMPLER_ARG`.
     samplerArg: "0.1"
-  metrics:
+  metrics:  # @schema $ref: charts/helm-mcp-lib/schemas/metrics.schema.json; skipProperties: true
     # -- Serve Prometheus metrics on `GET /metrics` of the `metrics` port:
     # `mcp_server_operation_duration_seconds` per tool and
     # `http_server_request_duration_seconds` for the MCP endpoint. Off,
