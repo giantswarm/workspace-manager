@@ -21,11 +21,15 @@ import (
 	urlelicitationmcpgo "github.com/giantswarm/mcp-toolkit/urlelicitation/mcpgo"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
+	kubefake "k8s.io/client-go/kubernetes/fake"
 
 	"github.com/giantswarm/workspace-manager/internal/api"
+	"github.com/giantswarm/workspace-manager/internal/authorize"
 	"github.com/giantswarm/workspace-manager/internal/forgeauth"
+	"github.com/giantswarm/workspace-manager/internal/grant"
 	"github.com/giantswarm/workspace-manager/internal/provider"
 	"github.com/giantswarm/workspace-manager/internal/workspace"
 )
@@ -87,13 +91,30 @@ func TestGitHubAuthorizationOnTheWire(t *testing.T) {
 	require.NoError(t, err)
 	elicitor, err := urlelicitationmcpgo.New(sealer)
 	require.NoError(t, err)
+	const namespace = "workspaces"
+	organizations := workspace.Organizations{"private": {Groups: []string{"platform-admins"}}}
+	objects := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme(), &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "workspace-manager.giantswarm.io/v1alpha1",
+		"kind":       "Workspace",
+		"metadata":   map[string]any{"namespace": namespace, "name": "private-fixture"},
+		"spec":       map[string]any{"organization": "private"},
+	}})
+	authorizer, err := authorize.New(authorize.Config{
+		Workspaces: workspace.NewStore(objects, namespace, organizations, []string{"github"}),
+		Core:       kubefake.NewClientset(),
+		Namespace:  namespace,
+		Signer:     &grant.Signer{Keys: &grant.KeySource{}, Issuer: config.Settings.Server.Issuer, Audience: "kagent"},
+		Broker:     "workspace-manager", AgentNamespace: "kagent",
+	})
+	require.NoError(t, err)
 	tools := api.NewMCPServer(api.Config{
-		Namespace:     "workspaces",
-		Kube:          &k8s.Clients{Dynamic: dynamicfake.NewSimpleDynamicClient(runtime.NewScheme())},
-		Organizations: workspace.Organizations{"private": {Groups: []string{"platform-admins"}}},
+		Namespace:     namespace,
+		Kube:          &k8s.Clients{Dynamic: objects},
+		Organizations: organizations,
 		Providers:     []provider.Instance{{Name: "github"}},
 		GitHub:        github,
 		Elicitor:      elicitor,
+		Authorizer:    authorizer,
 	}, "test")
 	srv, err := New(Config{OAuth: &config, GitHub: github}, tools, quiet())
 	require.NoError(t, err)
@@ -106,23 +127,31 @@ func TestGitHubAuthorizationOnTheWire(t *testing.T) {
 	for _, test := range []struct {
 		name        string
 		token       string
+		tool        string
+		arguments   map[string]any
 		supportURL  bool
 		message     string
 		elicitation bool
 	}{
 		{name: "member with URL mode", token: member, supportURL: true, elicitation: true},
 		{name: "member without URL mode", token: member, message: "Connect GitHub"},
-		{name: "viewer outside the organization", token: viewer, supportURL: true, message: "permission denied"},
+		{name: "viewer cannot list owners", token: viewer, supportURL: true, message: "permission denied"},
+		{name: "viewer cannot authorize another organization's workspace", token: viewer, tool: "authorize_workspace", arguments: map[string]any{"workspace": "private-fixture"}, supportURL: true, message: "forbidden"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			capabilities := mcp.ClientCapabilities{}
 			if test.supportURL {
 				capabilities.Elicitation = &mcp.ElicitationCapability{URL: &struct{}{}}
 			}
+			tool, arguments := test.tool, test.arguments
+			if tool == "" {
+				tool = "list_owners"
+				arguments = map[string]any{"organization": "private", "provider": "github"}
+			}
 			payload, err := json.Marshal(map[string]any{
 				"jsonrpc": "2.0", "id": 1, "method": "tools/call",
 				"params": map[string]any{
-					"name": "list_owners", "arguments": map[string]any{"organization": "private", "provider": "github"},
+					"name": tool, "arguments": arguments,
 					"_meta": map[string]any{
 						mcp.MetaKeyProtocolVersion:    "2026-07-28",
 						mcp.MetaKeyClientInfo:         mcp.Implementation{Name: "wire-test", Version: "1"},
@@ -138,7 +167,7 @@ func TestGitHubAuthorizationOnTheWire(t *testing.T) {
 			request.Header.Set("Accept", "application/json, text/event-stream")
 			request.Header.Set(mcp.HeaderProtocolVersion, "2026-07-28")
 			request.Header.Set(mcp.HeaderMethod, "tools/call")
-			request.Header.Set(mcp.HeaderName, "list_owners")
+			request.Header.Set(mcp.HeaderName, tool)
 			response, err := httpServer.Client().Do(request)
 			require.NoError(t, err)
 			defer func() { _ = response.Body.Close() }()
