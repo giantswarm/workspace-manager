@@ -34,12 +34,12 @@ import (
 	"github.com/giantswarm/workspace-manager/internal/api"
 	"github.com/giantswarm/workspace-manager/internal/authorize"
 	"github.com/giantswarm/workspace-manager/internal/controller"
-	"github.com/giantswarm/workspace-manager/internal/forgeauth"
 	"github.com/giantswarm/workspace-manager/internal/grant"
 	"github.com/giantswarm/workspace-manager/internal/kagent"
 	"github.com/giantswarm/workspace-manager/internal/kube"
 	"github.com/giantswarm/workspace-manager/internal/muster"
 	"github.com/giantswarm/workspace-manager/internal/provider"
+	githubgrants "github.com/giantswarm/workspace-manager/internal/provider/github/grants"
 	"github.com/giantswarm/workspace-manager/internal/provider/kinds"
 	"github.com/giantswarm/workspace-manager/internal/server"
 	"github.com/giantswarm/workspace-manager/internal/workspace"
@@ -445,7 +445,7 @@ func (o *serveOptions) controllerConfig() (controller.Config, error) {
 // issued by this server's public URL, issuer. The signing key is read now, so a missing or
 // unusable key fails the start instead of the first grant.
 func workspaceGrants(ctx context.Context, o *serveOptions, issuer string, grants muster.Grants, clients *k8s.Clients, orgs workspace.Organizations,
-	providers []provider.Instance, log *slog.Logger, github *forgeauth.GitHub,
+	providers []provider.Instance, log *slog.Logger, github *githubgrants.GitHub,
 ) (*authorize.Authorizer, http.Handler, error) {
 	name, key, ok := strings.Cut(o.grantSigningKey, "/")
 	if !ok || name == "" || key == "" {
@@ -582,7 +582,7 @@ func envFloat(key string, def float64) float64 {
 	return f
 }
 
-func githubAuthorization(o *serveOptions, instances []provider.Instance, httpClient *http.Client) (*forgeauth.GitHub, *api.URLElicitor, error) {
+func githubAuthorization(o *serveOptions, instances []provider.Instance, httpClient *http.Client) (*githubgrants.GitHub, *api.URLElicitor, error) {
 	if o.githubOAuthProvider == "" && o.githubOAuthClientID == "" && o.githubOAuthClientSecretFile == "" {
 		return nil, nil, nil
 	}
@@ -604,7 +604,7 @@ func githubAuthorization(o *serveOptions, instances []provider.Instance, httpCli
 	if err != nil {
 		return nil, nil, err
 	}
-	return &forgeauth.GitHub{
+	return &githubgrants.GitHub{
 		Instance: o.githubOAuthProvider, ClientID: o.githubOAuthClientID, ClientSecretFile: o.githubOAuthClientSecretFile,
 		HTTPClient: httpClient,
 	}, elicitor, nil

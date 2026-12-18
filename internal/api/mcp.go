@@ -27,9 +27,9 @@ import (
 
 	"github.com/giantswarm/workspace-manager/internal/authorize"
 	"github.com/giantswarm/workspace-manager/internal/controller"
-	"github.com/giantswarm/workspace-manager/internal/forgeauth"
 	"github.com/giantswarm/workspace-manager/internal/muster"
 	"github.com/giantswarm/workspace-manager/internal/provider"
+	githubgrants "github.com/giantswarm/workspace-manager/internal/provider/github/grants"
 	"github.com/giantswarm/workspace-manager/internal/workspace"
 )
 
@@ -55,7 +55,7 @@ type Config struct {
 	// Grants are the person's provider tokens muster attaches to the call:
 	// with Providers, they serve list_providers and, with Kube, list_owners.
 	Grants   muster.Grants
-	GitHub   *forgeauth.GitHub
+	GitHub   *githubgrants.GitHub
 	Elicitor *URLElicitor
 	// Authorizer, when set, serves authorize_workspace.
 	Authorizer *authorize.Authorizer

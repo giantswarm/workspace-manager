@@ -37,11 +37,11 @@ import (
 	oauthproviders "github.com/giantswarm/mcp-oauth/providers"
 
 	"github.com/giantswarm/workspace-manager/api/v1alpha1"
-	"github.com/giantswarm/workspace-manager/internal/forgeauth"
 	"github.com/giantswarm/workspace-manager/internal/grant"
 	"github.com/giantswarm/workspace-manager/internal/mirror"
 	"github.com/giantswarm/workspace-manager/internal/muster"
 	"github.com/giantswarm/workspace-manager/internal/provider"
+	githubgrants "github.com/giantswarm/workspace-manager/internal/provider/github/grants"
 	"github.com/giantswarm/workspace-manager/internal/workspace"
 )
 
@@ -64,7 +64,7 @@ type Config struct {
 	Instances []provider.Instance
 	// Grants are the person's tokens muster attaches to the call.
 	Grants muster.Grants
-	GitHub *forgeauth.GitHub
+	GitHub *githubgrants.GitHub
 	// Signer signs the grant.
 	Signer *grant.Signer
 	// Broker is the token broker the egress gateway fetches the person's
@@ -209,7 +209,7 @@ func (a *Authorizer) Authorize(ctx context.Context, id *oauthproviders.UserInfo,
 		return nil, ErrNoEmail
 	}
 	if id.IsOBO() {
-		return nil, forgeauth.ErrUnverifiedCaller
+		return nil, githubgrants.ErrUnverifiedCaller
 	}
 	ws, err := a.cfg.Workspaces.Get(ctx, name)
 	if err != nil {

@@ -22,7 +22,7 @@ var notKinds = map[string]bool{"kinds": true, "providertest": true}
 // TestKindsStayInTheirPackage checks that no package outside
 // internal/provider/<kind> imports a kind's implementation, but for this
 // package, the one list of compiled-in kinds; and that the fake kind is
-// imported by tests alone.
+// imported by tests alone. GitHub's grant package is separate from its kind.
 func TestKindsStayInTheirPackage(t *testing.T) {
 	root, err := filepath.Abs("../../..")
 	require.NoError(t, err)
@@ -61,6 +61,9 @@ func TestKindsStayInTheirPackage(t *testing.T) {
 		checked++
 		for _, imp := range f.Imports {
 			p, _ := strconv.Unquote(imp.Path.Value)
+			if p == module+"/internal/provider/github/grants" {
+				continue
+			}
 			for _, kind := range kindDirs {
 				dir := "internal/provider/" + kind
 				if p != module+"/"+dir && !strings.HasPrefix(p, module+"/"+dir+"/") {

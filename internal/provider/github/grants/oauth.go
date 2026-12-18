@@ -1,4 +1,5 @@
-package forgeauth
+// Package grants manages GitHub OAuth grants for workspace provider access.
+package grants
 
 import (
 	"context"
