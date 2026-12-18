@@ -1,0 +1,7 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "integer",
+    "description": "The Deployment's replicas, while autoscaling is off. More than one needs shared storage for mcp-oauth's state (oauth.authorizationServer.storage).",
+    "default": 1,
+    "minimum": 0
+}

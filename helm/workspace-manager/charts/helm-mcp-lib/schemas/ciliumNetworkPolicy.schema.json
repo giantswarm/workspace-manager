@@ -1,0 +1,77 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "description": "The server's cilium.io/v2 CiliumNetworkPolicy. helm-mcp-lib fills in every key left out.",
+    "additionalProperties": false,
+    "properties": {
+        "enabled": {
+            "type": "boolean",
+            "description": "Render the CiliumNetworkPolicy; the cluster must serve cilium.io/v2.",
+            "default": true
+        },
+        "ingress": {
+            "type": "array",
+            "description": "The ingress rules, each a CiliumNetworkPolicy ingress rule, written as given after the kubelet's probes (the host entity on the port named http), which the library always admits. In the release namespace, the default admits muster and agentgateway on http when the port is shared. With service.mcpPort set, it admits muster on mcp and agentgateway on the ports selected by the enabled library HTTPRoute. It also admits alloy-metrics in kube-system on metrics. A list replaces the default. Cilium's CRD validates the rules when the policy is applied.",
+            "default": [
+                {
+                    "fromEndpoints": [
+                        {
+                            "matchLabels": {
+                                "app.kubernetes.io/name": "muster"
+                            }
+                        },
+                        {
+                            "matchLabels": {
+                                "app.kubernetes.io/name": "agentgateway"
+                            }
+                        }
+                    ],
+                    "toPorts": [
+                        {
+                            "ports": [
+                                {
+                                    "port": "http",
+                                    "protocol": "TCP"
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "fromEndpoints": [
+                        {
+                            "matchLabels": {
+                                "io.kubernetes.pod.namespace": "kube-system",
+                                "app.kubernetes.io/name": "alloy",
+                                "app.kubernetes.io/instance": "alloy-metrics"
+                            }
+                        }
+                    ],
+                    "toPorts": [
+                        {
+                            "ports": [
+                                {
+                                    "port": "metrics",
+                                    "protocol": "TCP"
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "items": {
+                "type": "object",
+                "additionalProperties": true
+            }
+        },
+        "egress": {
+            "type": "array",
+            "description": "The egress rules, each a CiliumNetworkPolicy egress rule, written as given after DNS to the cluster's resolvers through Cilium's DNS proxy, which the library always adds and toFQDNs rules need. Cilium's CRD validates the rules when the policy is applied.",
+            "default": [],
+            "items": {
+                "type": "object",
+                "additionalProperties": true
+            }
+        }
+    }
+}

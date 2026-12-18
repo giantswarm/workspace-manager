@@ -1,0 +1,9 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "description": "Labels of the pod, beside the chart's labels.",
+    "default": {},
+    "additionalProperties": {
+        "type": "string"
+    }
+}

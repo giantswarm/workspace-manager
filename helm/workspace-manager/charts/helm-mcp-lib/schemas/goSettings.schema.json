@@ -1,0 +1,21 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "description": "The Go runtime's memory settings, as tempo-distributed's goSettings. helm-mcp-lib fills in every key left out.",
+    "additionalProperties": false,
+    "properties": {
+        "goMemLimitFactor": {
+            "type": "number",
+            "description": "GOMEMLIMIT as a fraction of resources.limits.memory, e.g. 0.85 = 85%; 0 sets none. An extraEnv GOMEMLIMIT replaces it.",
+            "default": 0.85,
+            "minimum": 0,
+            "maximum": 1
+        },
+        "gogc": {
+            "type": "integer",
+            "description": "GOGC, set beside GOMEMLIMIT: below Go's 100 the heap grows less between collections; 0 sets none. An extraEnv GOGC replaces it.",
+            "default": 80,
+            "minimum": 0
+        }
+    }
+}

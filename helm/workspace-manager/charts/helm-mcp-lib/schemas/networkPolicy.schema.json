@@ -1,0 +1,77 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "description": "The server's networking.k8s.io/v1 NetworkPolicy. helm-mcp-lib fills in every key left out.",
+    "additionalProperties": false,
+    "properties": {
+        "enabled": {
+            "type": "boolean",
+            "description": "Render the NetworkPolicy, for a cluster whose network plugin enforces it without Cilium.",
+            "default": false
+        },
+        "ingress": {
+            "type": "array",
+            "description": "The ingress rules, each a NetworkPolicyIngressRule, written as given. A list replaces the default, and an empty list contributes no rules. In the release namespace, the default admits muster and agentgateway on http when the port is shared. With service.mcpPort set, it admits muster on mcp and agentgateway on the ports selected by the enabled library HTTPRoute. It also admits alloy-metrics in kube-system on metrics.",
+            "default": [
+                {
+                    "from": [
+                        {
+                            "podSelector": {
+                                "matchLabels": {
+                                    "app.kubernetes.io/name": "muster"
+                                }
+                            }
+                        },
+                        {
+                            "podSelector": {
+                                "matchLabels": {
+                                    "app.kubernetes.io/name": "agentgateway"
+                                }
+                            }
+                        }
+                    ],
+                    "ports": [
+                        {
+                            "port": "http",
+                            "protocol": "TCP"
+                        }
+                    ]
+                },
+                {
+                    "from": [
+                        {
+                            "namespaceSelector": {
+                                "matchLabels": {
+                                    "kubernetes.io/metadata.name": "kube-system"
+                                }
+                            },
+                            "podSelector": {
+                                "matchLabels": {
+                                    "app.kubernetes.io/name": "alloy",
+                                    "app.kubernetes.io/instance": "alloy-metrics"
+                                }
+                            }
+                        }
+                    ],
+                    "ports": [
+                        {
+                            "port": "metrics",
+                            "protocol": "TCP"
+                        }
+                    ]
+                }
+            ],
+            "items": {
+                "$ref": "https://raw.githubusercontent.com/yannh/kubernetes-json-schema/refs/heads/master/v1.33.1/networkpolicyingressrule-networking-v1.json"
+            }
+        },
+        "egress": {
+            "type": "array",
+            "description": "The egress rules, each a NetworkPolicyEgressRule, written as given after DNS to the cluster's resolvers (kube-system's kube-dns, coredns and k8s-dns-node-cache pods on 53 and 1053), which the library always adds.",
+            "default": [],
+            "items": {
+                "$ref": "https://raw.githubusercontent.com/yannh/kubernetes-json-schema/refs/heads/master/v1.33.1/networkpolicyegressrule-networking-v1.json"
+            }
+        }
+    }
+}

@@ -1,0 +1,54 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "description": "The OpenTelemetry SDK's trace export, as the standard OTEL_* variables mcp-toolkit's telemetry module reads. helm-mcp-lib fills in every key left out.",
+    "additionalProperties": false,
+    "properties": {
+        "endpoint": {
+            "type": "string",
+            "description": "The OTLP endpoint traces are exported to (OTEL_EXPORTER_OTLP_ENDPOINT), e.g. http://otlp-gateway.kube-system.svc:4317. Empty exports nothing, and no other OTEL_* variable but the metrics exporter is rendered; the W3C propagator still carries an inbound traceparent.",
+            "default": "",
+            "pattern": "^(https?://[^/?#]+.*)?$"
+        },
+        "protocol": {
+            "type": "string",
+            "description": "The OTLP protocol (OTEL_EXPORTER_OTLP_PROTOCOL).",
+            "default": "grpc",
+            "enum": [
+                "grpc",
+                "http/protobuf"
+            ]
+        },
+        "headers": {
+            "type": "string",
+            "description": "Headers sent with every export (OTEL_EXPORTER_OTLP_HEADERS), key=value pairs separated by commas, e.g. X-Scope-OrgID=giantswarm for a multi-tenant collector. Rendered as a plain value: not for credentials.",
+            "default": "",
+            "pattern": "^([^=,]+=[^,]*(,[^=,]+=[^,]*)*)?$"
+        },
+        "resourceAttributes": {
+            "type": "string",
+            "description": "Resource attributes appended to k8s.namespace.name, k8s.pod.name and k8s.node.name in OTEL_RESOURCE_ATTRIBUTES, key=value pairs separated by commas, e.g. deployment.environment.name=production.",
+            "default": "",
+            "pattern": "^([^=,]+=[^,]*(,[^=,]+=[^,]*)*)?$"
+        },
+        "sampler": {
+            "type": "string",
+            "description": "The trace sampler (OTEL_TRACES_SAMPLER). The parent-based samplers follow the caller's sampling decision.",
+            "default": "parentbased_traceidratio",
+            "enum": [
+                "always_on",
+                "always_off",
+                "traceidratio",
+                "parentbased_always_on",
+                "parentbased_always_off",
+                "parentbased_traceidratio"
+            ]
+        },
+        "samplerArg": {
+            "type": "string",
+            "description": "The sampler's argument (OTEL_TRACES_SAMPLER_ARG): for the trace ID ratio samplers, the ratio of root traces sampled, from 0 to 1.",
+            "default": "0.1",
+            "pattern": "^(0(\\.[0-9]+)?|1(\\.0+)?)?$"
+        }
+    }
+}

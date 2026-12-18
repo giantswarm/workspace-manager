@@ -1,0 +1,14 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "https://raw.githubusercontent.com/yannh/kubernetes-json-schema/refs/heads/master/v1.33.1/probe-v1.json",
+    "description": "The server container's livenessProbe, a Kubernetes Probe, merged over the default: mcp-toolkit's /healthz on the port named http. exec, tcpSocket or grpc replaces the default httpGet.",
+    "default": {
+        "httpGet": {
+            "path": "/healthz",
+            "port": "http"
+        },
+        "periodSeconds": 10,
+        "timeoutSeconds": 5,
+        "failureThreshold": 3
+    }
+}

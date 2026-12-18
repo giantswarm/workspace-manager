@@ -1,0 +1,9 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "array",
+    "description": "Containers beside the server, e.g. a sidecar.",
+    "default": [],
+    "items": {
+        "$ref": "https://raw.githubusercontent.com/yannh/kubernetes-json-schema/refs/heads/master/v1.33.1/container-v1.json"
+    }
+}

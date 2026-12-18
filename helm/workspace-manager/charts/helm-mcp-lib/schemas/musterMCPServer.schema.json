@@ -1,0 +1,448 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "description": "The server's muster MCPServer. Every field but enabled, name, namespace, displayName and labels is the MCPServer spec field of the same name (muster.giantswarm.io/v1alpha1); type and url are the library's. helm-mcp-lib fills in every key left out.",
+    "additionalProperties": false,
+    "properties": {
+        "approval": {
+            "description": "Approval sets, per tool of this server, whether a call runs (Allow), asks a person first (Ask) or is hidden and refused (Block). It is set by the server's connector admins: whoever may update MCPServers in its namespace.",
+            "properties": {
+                "rule": {
+                    "description": "Rule is what a tool without its own entry in Tools gets, a tool the\nserver adds later included: Allow, Ask or Block (hidden and refused\nlike a tool's own Block). Unset, such a tool is Allow.",
+                    "type": "string",
+                    "enum": [
+                        "Allow",
+                        "Ask",
+                        "Block"
+                    ]
+                },
+                "tools": {
+                    "additionalProperties": {
+                        "type": "string",
+                        "enum": [
+                            "Allow",
+                            "Ask",
+                            "Block"
+                        ]
+                    },
+                    "description": "Tools maps a tool's own name, as the server lists it (without\nspec.toolPrefix, the family name or muster's x_ prefix), to Allow, Ask\nor Block. An entry wins over Rule.",
+                    "maxProperties": 512,
+                    "type": "object"
+                }
+            },
+            "type": "object",
+            "default": {}
+        },
+        "auth": {
+            "type": "object",
+            "description": "spec.auth, rendered while oauth.enabled.",
+            "additionalProperties": false,
+            "properties": {
+                "authorizationServer": {
+                    "description": "AuthorizationServer is an opt-out for backends that don't publish RFC 9728 Protected Resource Metadata. When set, muster's per-server OAuth login flow (core_auth_login) skips PRM probing and uses these values directly. muster logs each override use at INFO so non-compliance is observable. Empty means unset.",
+                    "default": {},
+                    "anyOf": [
+                        {
+                            "const": {}
+                        },
+                        {
+                            "properties": {
+                                "authorizationEndpoint": {
+                                    "description": "AuthorizationEndpoint is the authorization server's authorization\nendpoint. Set it together with TokenEndpoint for an authorization server\nthat publishes no RFC 8414 / OIDC discovery document (GitHub:\nhttps://github.com/login/oauth/authorize). muster then performs no\ndiscovery for this issuer and assumes S256 PKCE support, which the\noperator asserts by pinning the endpoints.",
+                                    "pattern": "^https://[^/?#]+(/[^?#]*[^/?#])?$",
+                                    "type": "string"
+                                },
+                                "clientCredentialsSecretRef": {
+                                    "description": "ClientCredentialsSecretRef references a Kubernetes Secret holding a\nclient registered with this authorization server out of band (a GitHub\nApp or OAuth App). When set, muster identifies itself with these\ncredentials instead of its Client ID Metadata Document or a dynamic\nregistration -- the only option against an authorization server that\nsupports neither. The secret carries `client-id` and `client-secret`\n(key names configurable in the reference).",
+                                    "properties": {
+                                        "clientIdKey": {
+                                            "description": "ClientIDKey is the key in the secret data that contains the client ID.\nDefaults to \"client-id\" if not specified.",
+                                            "type": "string"
+                                        },
+                                        "clientSecretKey": {
+                                            "description": "ClientSecretKey is the key in the secret data that contains the client secret.\nDefaults to \"client-secret\" if not specified.",
+                                            "type": "string"
+                                        },
+                                        "name": {
+                                            "description": "Name is the name of the Kubernetes Secret.\nRequired.",
+                                            "type": "string"
+                                        },
+                                        "namespace": {
+                                            "description": "Namespace is the Kubernetes namespace where the secret is located.\nIf not specified, defaults to the MCPServer's namespace. An MCPServer\noutside muster's own namespace may name only its own namespace here;\nmuster refuses the server otherwise.",
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "name"
+                                    ],
+                                    "type": "object"
+                                },
+                                "expectedIssuer": {
+                                    "description": "ExpectedIssuer is the issuer identifier the authorization server itself\npublishes and puts in the RFC 9207 `iss` parameter of its authorization\nresponses, when that differs from Issuer. Issuer stays the identity the\ngrants are filed under; ExpectedIssuer only decides which value a\npresent `iss` on the callback has to equal. Set it when several\nMCPServers pin one authorization server under different identities so\ntheir grants stay apart -- two GitHub Apps, say: each is pinned under\nits own identity (https://github.com/apps/<slug>) with ExpectedIssuer\nhttps://github.com/login/oauth, the issuer GitHub sends. Needs\nAuthorizationEndpoint and TokenEndpoint. Default: Issuer.",
+                                    "pattern": "^https://[^/?#]+(/[^?#]*[^/?#])?$",
+                                    "type": "string"
+                                },
+                                "grantScope": {
+                                    "description": "GrantScope decides whom a token obtained from this authorization server\nbelongs to. `session` (the default) keeps today's behavior: the token is\nbound to the login session that completed the browser flow, so every new\nsession signs in again. `subject` files the token under the user's\nidentity as well, so any later session of the same person -- another\nclient, a re-login, a front-end whose bearer rotates -- reuses the grant\nwithout a new consent, until the person signs out of this server\n(`core_auth_logout`) or everywhere. Use `subject` for external accounts\nthe person owns (GitHub), never for tokens that carry session-specific\nauthority. MCPServerAuth.GrantScope says the same for a server that\ndiscovers its authorization server instead of pinning it.",
+                                    "enum": [
+                                        "session",
+                                        "subject"
+                                    ],
+                                    "type": "string"
+                                },
+                                "issuer": {
+                                    "description": "Issuer is the OAuth 2.0 / OIDC issuer URL of the authorization server\nthe sign-in runs against, and the identity the session's grants are\nfiled under. It takes precedence over the authorization server the\nendpoint's own RFC 9728 metadata names: the browser flow, the token\nstore, the connection and core_auth_logout all use this issuer, so an\nendpoint that accepts tokens from an authorization server other than the\none it advertises is pinned by naming the accepting one here. It may be\nmuster's own identity provider; muster keeps the session's login token\napart from the grant. A change to this field takes effect on the next\ncore_auth_login, without a restart.\nmuster fetches AS metadata via the existing OAuth client, which performs\nRFC 8414 / OIDC discovery against this issuer -- unless\nAuthorizationEndpoint and TokenEndpoint are set, in which case no\ndiscovery happens and the issuer is only that identity. When the\nauthorization server publishes a different issuer identifier than the\nidentity pinned here, set ExpectedIssuer.",
+                                    "pattern": "^https://[^/?#]+(/[^?#]*[^/?#])?$",
+                                    "type": "string"
+                                },
+                                "revocationEndpoint": {
+                                    "description": "RevocationEndpoint is the authorization server's RFC 7009 token\nrevocation endpoint. When the person disconnects a subject-scoped grant\n(core_auth_logout), muster revokes its refresh and access tokens there\nbefore dropping its copy, so the provider stops honouring them and the\nnext sign-in asks for consent again. Default: the revocation_endpoint\nof the authorization server's metadata; set it for one whose metadata\nnames none or is pinned through AuthorizationEndpoint and TokenEndpoint\n(GitLab: https://gitlab.example.com/oauth/revoke). Without either, the\ngrant stays valid at the provider until it expires.",
+                                    "pattern": "^https://[^/?#]+(/[^?#]*[^/?#])?$",
+                                    "type": "string"
+                                },
+                                "scopes": {
+                                    "description": "Scopes is the OAuth scope parameter value (RFC 6749 \u00a73.3 wire format:\nspace-separated scope tokens). Matches existing TokenExchangeConfig.Scopes.",
+                                    "type": "string"
+                                },
+                                "tokenEndpoint": {
+                                    "description": "TokenEndpoint is the authorization server's token endpoint (GitHub:\nhttps://github.com/login/oauth/access_token). See AuthorizationEndpoint.",
+                                    "pattern": "^https://[^/?#]+(/[^?#]*[^/?#])?$",
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "issuer"
+                            ],
+                            "type": "object"
+                        }
+                    ]
+                },
+                "forwardIdentity": {
+                    "description": "ForwardIdentity sends the session's upstream ID token -- the token ForwardToken would put in Authorization -- in the X-Muster-Id-Token header on every request to this server, next to the grant of its pinned authorization server, which Authorization keeps carrying unchanged. It is for a server that acts for the person on two systems: one through the pinned grant (a GitHub App user token, say) and one through calls back with the person's own identity (their Kubernetes access). The token is read on every request, so a refreshed one is sent once the session holds it; a session without an upstream ID token sends no header, and a server without this field never receives it.",
+                    "type": "boolean",
+                    "default": false
+                },
+                "forwardToken": {
+                    "description": "ForwardToken enables ID token forwarding for SSO. When true, muster forwards the session's upstream dex ID token (or, for sessions established by a trusted-issuer bearer, that IdP-issued bearer) to this server byte-identical, instead of triggering a separate OAuth flow. Every forwarded token is issued by the IdP (dex); muster is not an identity provider, never signs tokens, and no backend is ever configured to trust a muster JWKS. The downstream server must trust the IdP's issuer/JWKS (e.g. muster's client ID in its TrustedAudiences for forwarded dex ID tokens). Not rendered while authorizationServer or tokenExchange.enabled is set.",
+                    "type": "boolean",
+                    "default": true
+                },
+                "grantScope": {
+                    "description": "GrantScope decides whom the grant of this server's OAuth sign-in belongs to, whichever authorization server the server uses: the one muster discovers through the server's RFC 9728 Protected Resource Metadata, or the one pinned in AuthorizationServer. `session` (the default) binds the grant to the login session that completed the browser flow. `subject` files it under the person as well, so every later session of the same person -- another client, an agent conversation, a session after a muster restart -- connects with it without a new consent, until the person signs out of the server (`core_auth_logout`). The semantics are those of AuthorizationServer.GrantScope, which a pinned server may set instead; set both only to the same value. Empty means unset.",
+                    "default": "",
+                    "anyOf": [
+                        {
+                            "const": ""
+                        },
+                        {
+                            "enum": [
+                                "session",
+                                "subject"
+                            ],
+                            "type": "string"
+                        }
+                    ]
+                },
+                "principalAudience": {
+                    "description": "PrincipalAudience is this server's client ID at muster's Dex. Set, the server serves the organization principal of its namespace (muster's aggregator.oauth.server.organizationPrincipals) and no one else: muster reaches it only for calls made as that principal, on the principal's own connection, and refuses every other caller, a person included, without connecting. Empty means unset.",
+                    "default": "",
+                    "anyOf": [
+                        {
+                            "const": ""
+                        },
+                        {
+                            "maxLength": 256,
+                            "pattern": "^[a-zA-Z0-9_-]+$",
+                            "type": "string"
+                        }
+                    ]
+                },
+                "providerApps": {
+                    "description": "ProviderApps names the provider Apps (muster's aggregator.providerApps) whose grants this server receives. On every request muster attaches the access token of each named App the person granted, in the header X-Muster-Grant-<app>, refreshed ahead of its expiry; an App the person did not grant sends no header. A tool result that names missing Apps ({\"status\": \"grant_required\", \"apps\": [...]} in structuredContent) is answered auth_required with each App's sign-in link. The person's connection is made as the person, so this needs ForwardToken or ForwardIdentity.",
+                    "items": {
+                        "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+                        "type": "string"
+                    },
+                    "maxItems": 32,
+                    "type": "array",
+                    "default": []
+                },
+                "requiredAudiences": {
+                    "description": "RequiredAudiences specifies additional audience(s) that the forwarded ID token should contain. When ForwardToken is true, muster will request these audiences from the upstream IdP (e.g., Dex) using cross-client scopes. Empty means global.identity.kubernetes.audiences.",
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array",
+                    "default": []
+                },
+                "sigv4": {
+                    "description": "SigV4 configures AWS Signature Version 4 request signing. Required when Type is \"sigv4\", and rejected otherwise. Empty means unset.",
+                    "default": {},
+                    "anyOf": [
+                        {
+                            "const": {}
+                        },
+                        {
+                            "properties": {
+                                "region": {
+                                    "description": "Region is the SigV4 signing region. It must match the region in URL,\nbecause the signature's credential scope is checked against the\nendpoint. This is not the region the backend operates in \u2014 that is\nMCPServerSpec.Meta.",
+                                    "type": "string"
+                                },
+                                "roleArn": {
+                                    "description": "RoleARN, when set, is assumed from the pod's base credentials before\nsigning. Leave empty to sign as the pod's own identity.",
+                                    "type": "string"
+                                },
+                                "service": {
+                                    "description": "Service is the SigV4 signing service name. It defaults to the first\nhostname label of URL, which is how AWS's own clients derive it:\naws-mcp.eu-central-1.api.aws signs as service \"aws-mcp\".",
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "region"
+                            ],
+                            "type": "object"
+                        }
+                    ]
+                },
+                "tokenExchange": {
+                    "description": "TokenExchange enables SSO via RFC 8693 Token Exchange for cross-cluster SSO. When configured, muster exchanges its local token for a token valid on the remote cluster's Identity Provider (e.g., Dex).",
+                    "properties": {
+                        "clientCredentialsSecretRef": {
+                            "description": "ClientCredentialsSecretRef references a Kubernetes Secret containing\nclient credentials for authenticating with the remote Dex's token endpoint.\nThis is required when the remote Dex requires client authentication for\ntoken exchange (RFC 8693).\n\nThe secret should contain:\n  - client-id: The OAuth client ID registered on the remote Dex\n  - client-secret: The OAuth client secret for authentication\n\nExample secret:\n\n\tapiVersion: v1\n\tkind: Secret\n\tmetadata:\n\t  name: grizzly-token-exchange-credentials\n\t  namespace: muster\n\ttype: Opaque\n\tstringData:\n\t  client-id: muster-token-exchange\n\t  client-secret: <secret-value>",
+                            "properties": {
+                                "clientIdKey": {
+                                    "description": "ClientIDKey is the key in the secret data that contains the client ID.\nDefaults to \"client-id\" if not specified.",
+                                    "type": "string"
+                                },
+                                "clientSecretKey": {
+                                    "description": "ClientSecretKey is the key in the secret data that contains the client secret.\nDefaults to \"client-secret\" if not specified.",
+                                    "type": "string"
+                                },
+                                "name": {
+                                    "description": "Name is the name of the Kubernetes Secret.\nRequired.",
+                                    "type": "string"
+                                },
+                                "namespace": {
+                                    "description": "Namespace is the Kubernetes namespace where the secret is located.\nIf not specified, defaults to the MCPServer's namespace. An MCPServer\noutside muster's own namespace may name only its own namespace here;\nmuster refuses the server otherwise.",
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "name"
+                            ],
+                            "type": "object"
+                        },
+                        "connectorId": {
+                            "description": "ConnectorID is the ID of the OIDC connector on the remote Dex that\ntrusts the local cluster's Dex, sent as Dex's connector_id parameter.\nRequired for a person's exchange. A delegated caller's exchange sends\nnone: it goes to the Dex that issued the delegated token, which verifies\nit with its own keys, so a server only delegated callers reach may leave\nit empty.\nExample: \"cluster-a-dex\"",
+                            "pattern": "^[a-zA-Z][a-zA-Z0-9_-]*$",
+                            "type": "string"
+                        },
+                        "dexTokenEndpoint": {
+                            "description": "DexTokenEndpoint is the URL used to connect to the remote cluster's Dex token endpoint.\nThis may differ from the issuer URL when access goes through a proxy.\nRequired when Enabled is true.\nExample: https://dex.cluster-b.example.com/token (direct)\nExample: https://dex-cluster.proxy.example.com/token (via proxy)",
+                            "pattern": "^https://[^\\s/$.?#].[^\\s]*$",
+                            "type": "string"
+                        },
+                        "enabled": {
+                            "description": "Enabled determines whether token exchange should be attempted.",
+                            "type": "boolean"
+                        },
+                        "expectedIssuer": {
+                            "description": "ExpectedIssuer is the expected issuer URL in the exchanged token's \"iss\" claim.\nThis should match the remote Dex's configured issuer URL.\nWhen access goes through a proxy, this differs from DexTokenEndpoint.\nIf not specified, the issuer is derived from DexTokenEndpoint (backward compatible).\nExample: https://dex.cluster-b.example.com",
+                            "pattern": "^https://[^\\s/$.?#].[^\\s]*$",
+                            "type": "string"
+                        },
+                        "scopes": {
+                            "description": "Scopes are the scopes to request for the exchanged token.",
+                            "type": "string"
+                        }
+                    },
+                    "type": "object",
+                    "default": {}
+                },
+                "type": {
+                    "description": "Type specifies the authentication type. Supported values:   - \"oauth\": OAuth 2.0/OIDC authentication   - \"none\": No authentication   - \"sigv4\": AWS Signature Version 4, signed with muster's own machine     identity. See SigV4.",
+                    "enum": [
+                        "oauth",
+                        "none",
+                        "sigv4"
+                    ],
+                    "type": "string",
+                    "default": "oauth"
+                }
+            }
+        },
+        "autoStart": {
+            "description": "AutoStart determines whether this MCP server should be automatically started when the muster system initializes or when dependencies become available.",
+            "type": "boolean",
+            "default": true
+        },
+        "description": {
+            "description": "Description provides a human-readable description of this MCP server's purpose.",
+            "maxLength": 500,
+            "type": "string",
+            "default": ""
+        },
+        "displayName": {
+            "type": "string",
+            "description": "The name a UI shows, as the ui.giantswarm.io/display-name annotation.",
+            "default": ""
+        },
+        "enabled": {
+            "type": "boolean",
+            "description": "Render the MCPServer; the cluster must serve muster.giantswarm.io/v1alpha1.",
+            "default": false
+        },
+        "family": {
+            "description": "Family declares that this MCP server is an instance of a family of equivalent servers (for example, multiple kubernetes MCP servers pointed at different clusters). When set, the aggregator exposes tools from all servers in the same family under a single name ({musterPrefix}_{family.name}_{toolName}) with a required parameter (named by family.instanceArg) that selects which instance handles the call. The parameter is always required even for single-instance families so skills written against the family name remain stable as instances are added or removed. When unset, the legacy per-server prefixing applies ({musterPrefix}_{toolPrefix-or-name}_{toolName}). Empty means unset.",
+            "default": {},
+            "anyOf": [
+                {
+                    "const": {}
+                },
+                {
+                    "properties": {
+                        "instanceArg": {
+                            "description": "InstanceArg names the required parameter callers use to select which\nfamily member handles the tool call (for example \"management_cluster\",\n\"country\", \"model\"). All servers declaring the same family.name must\nagree on InstanceArg; if they diverge, the aggregator falls back to\nper-server prefixing for the entire family and logs a warning.",
+                            "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                            "type": "string"
+                        },
+                        "name": {
+                            "description": "Name is the family identifier. Servers sharing the same Name expose\ntheir tools as {musterPrefix}_{Name}_{toolName}.",
+                            "pattern": "^[a-zA-Z][a-zA-Z0-9_-]*$",
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "instanceArg",
+                        "name"
+                    ],
+                    "type": "object"
+                }
+            ]
+        },
+        "headers": {
+            "additionalProperties": {
+                "type": "string"
+            },
+            "description": "Headers contains HTTP headers to send with requests to remote MCP servers. This field is only relevant when Type is \"streamable-http\" or \"sse\".",
+            "maxProperties": 32,
+            "type": "object",
+            "default": {}
+        },
+        "headersFrom": {
+            "description": "HeadersFrom lists HTTP headers whose values muster reads from a Secret in the MCPServer's own namespace, each time it connects to the server. It is the place for a credential such as an Authorization header: the value never enters the MCPServer, muster's service data or the output of a core tool. An entry wins over a Headers entry of the same name. Only relevant when Type is \"streamable-http\" or \"sse\".",
+            "items": {
+                "description": "MCPServerHeaderFrom is an HTTP header whose value muster reads from a\nSecret, in the shape of kagent's RemoteMCPServer headersFrom.",
+                "properties": {
+                    "name": {
+                        "description": "Name is the HTTP header name, for example Authorization.",
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string"
+                    },
+                    "valueFrom": {
+                        "description": "ValueFrom names the Secret key that holds the header's value.",
+                        "properties": {
+                            "key": {
+                                "description": "Key is the key in the Secret's data that holds the value.",
+                                "minLength": 1,
+                                "type": "string"
+                            },
+                            "name": {
+                                "description": "Name is the name of the Secret.",
+                                "minLength": 1,
+                                "type": "string"
+                            },
+                            "type": {
+                                "description": "Type is the kind of object that holds the value. Only Secret.",
+                                "enum": [
+                                    "Secret"
+                                ],
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "key",
+                            "name",
+                            "type"
+                        ],
+                        "type": "object"
+                    }
+                },
+                "required": [
+                    "name",
+                    "valueFrom"
+                ],
+                "type": "object"
+            },
+            "maxItems": 32,
+            "type": "array",
+            "default": []
+        },
+        "labels": {
+            "type": "object",
+            "description": "Labels of the MCPServer, after the library's own.",
+            "default": {},
+            "additionalProperties": {
+                "type": "string"
+            }
+        },
+        "name": {
+            "type": "string",
+            "description": "The MCPServer's name, and its muster.giantswarm.io/type label; empty means the chart's name.",
+            "default": ""
+        },
+        "namespace": {
+            "type": "string",
+            "description": "The MCPServer's namespace. Empty uses the release namespace. The URL always points to the Service in the release namespace.",
+            "default": ""
+        },
+        "progress": {
+            "description": "Progress configures how progress the server reports on a tool call affects that call's budget. Unset, progress keeps a tool call going for up to 3600 seconds.",
+            "properties": {
+                "maxDuration": {
+                    "description": "MaxDuration bounds, in seconds, a tool call kept going by progress. On\na tool call, each progress notification from the server restarts\nTimeout, up to MaxDuration; muster sends the server a progressToken on\nevery tool call, whether its caller asked for progress or not. Any other\noperation stays bounded by Timeout. A value equal to Timeout extends\nnothing. Unset, 3600.",
+                    "maximum": 3600,
+                    "minimum": 1,
+                    "type": "integer"
+                }
+            },
+            "type": "object",
+            "default": {}
+        },
+        "requestMeta": {
+            "additionalProperties": {
+                "type": "string"
+            },
+            "description": "RequestMeta contains entries added to the `params._meta` object of every outbound JSON-RPC request that carries `params`. It carries server-wide configuration to a backend that reads it from the MCP metadata field instead of from tool arguments.",
+            "maxProperties": 32,
+            "type": "object",
+            "default": {}
+        },
+        "suspended": {
+            "description": "Suspended declares the desired lifecycle state of this server's service. When true, the reconciler stops the service (and refuses to start it) until the field is set back to false. This is the CR-driven replacement for the imperative start/stop tools: writing it is authorized and audited by the apiserver like any other spec mutation (issue #1055).",
+            "type": "boolean",
+            "default": false
+        },
+        "timeout": {
+            "description": "Timeout bounds every operation on the server in seconds, a tool call included, for every type; for a remote server also the connect and the health probe. See Progress for a tool call that reports progress.",
+            "maximum": 300,
+            "minimum": 0,
+            "type": "integer",
+            "default": 0
+        },
+        "toolPrefix": {
+            "description": "ToolPrefix is an optional prefix that will be prepended to all tool names provided by this MCP server. This helps avoid naming conflicts when multiple servers provide tools with similar names. Empty means unset.",
+            "default": "",
+            "anyOf": [
+                {
+                    "const": ""
+                },
+                {
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_-]*$",
+                    "type": "string"
+                }
+            ]
+        }
+    }
+}

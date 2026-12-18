@@ -1,0 +1,18 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "https://raw.githubusercontent.com/yannh/kubernetes-json-schema/refs/heads/master/v1.33.1/securitycontext-v1.json",
+    "description": "The server container's securityContext, a Kubernetes SecurityContext. helm-mcp-lib merges it over the default, which passes the restricted Pod Security Standard.",
+    "default": {
+        "allowPrivilegeEscalation": false,
+        "readOnlyRootFilesystem": true,
+        "runAsNonRoot": true,
+        "capabilities": {
+            "drop": [
+                "ALL"
+            ]
+        },
+        "seccompProfile": {
+            "type": "RuntimeDefault"
+        }
+    }
+}

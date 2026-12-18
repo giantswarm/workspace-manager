@@ -1,0 +1,10 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": [
+        "integer",
+        "null"
+    ],
+    "description": "Seconds the pod gets to stop; null uses Kubernetes's 30.",
+    "default": null,
+    "minimum": 0
+}

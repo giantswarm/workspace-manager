@@ -1,0 +1,48 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "description": "The server's HorizontalPodAutoscaler (autoscaling/v2), as in helm create. More than one replica needs shared storage for mcp-oauth's state (oauth.authorizationServer.storage). helm-mcp-lib fills in every key left out.",
+    "additionalProperties": false,
+    "properties": {
+        "enabled": {
+            "type": "boolean",
+            "description": "Render the HorizontalPodAutoscaler; the Deployment then sets no replicas.",
+            "default": false
+        },
+        "minReplicas": {
+            "type": "integer",
+            "description": "The fewest replicas.",
+            "default": 2,
+            "minimum": 1
+        },
+        "maxReplicas": {
+            "type": "integer",
+            "description": "The most replicas.",
+            "default": 6,
+            "minimum": 1
+        },
+        "targetCPUUtilizationPercentage": {
+            "type": [
+                "integer",
+                "null"
+            ],
+            "description": "The average CPU utilization of the requests to scale on; null scales on none.",
+            "default": 70,
+            "minimum": 1
+        },
+        "targetMemoryUtilizationPercentage": {
+            "type": [
+                "integer",
+                "null"
+            ],
+            "description": "The average memory utilization of the requests to scale on; null scales on none.",
+            "default": null,
+            "minimum": 1
+        },
+        "behavior": {
+            "$ref": "https://raw.githubusercontent.com/yannh/kubernetes-json-schema/refs/heads/master/v1.33.1/horizontalpodautoscalerbehavior-autoscaling-v2.json",
+            "description": "The HorizontalPodAutoscaler's scale-up and scale-down behavior; empty uses Kubernetes's.",
+            "default": {}
+        }
+    }
+}

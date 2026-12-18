@@ -1,0 +1,40 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "description": "The server's PodDisruptionBudget (policy/v1), rendered while enabled and the Deployment runs more than one replica or autoscales, as in loki. helm-mcp-lib fills in every key left out.",
+    "additionalProperties": false,
+    "properties": {
+        "enabled": {
+            "type": "boolean",
+            "description": "Render the PodDisruptionBudget while there is more than one replica.",
+            "default": true
+        },
+        "minAvailable": {
+            "type": [
+                "integer",
+                "string",
+                "null"
+            ],
+            "description": "The pods that must stay available, a number or a percentage; ignored while maxUnavailable is set.",
+            "default": 1
+        },
+        "maxUnavailable": {
+            "type": [
+                "integer",
+                "string",
+                "null"
+            ],
+            "description": "The pods that may be unavailable, a number or a percentage; replaces minAvailable while set.",
+            "default": null
+        },
+        "unhealthyPodEvictionPolicy": {
+            "type": "string",
+            "description": "When an unhealthy pod may be evicted; AlwaysAllow lets a drain remove a pod that is not ready.",
+            "default": "AlwaysAllow",
+            "enum": [
+                "IfHealthyBudget",
+                "AlwaysAllow"
+            ]
+        }
+    }
+}

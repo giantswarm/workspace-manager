@@ -1,0 +1,9 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "array",
+    "description": "Arguments appended after args and the chart's own.",
+    "default": [],
+    "items": {
+        "type": "string"
+    }
+}

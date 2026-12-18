@@ -1,0 +1,7 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "integer",
+    "description": "The old ReplicaSets the Deployment keeps for a rollback.",
+    "default": 3,
+    "minimum": 0
+}

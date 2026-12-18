@@ -1,0 +1,9 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "array",
+    "description": "The server's arguments, set by the chart; the image's command runs them.",
+    "default": [],
+    "items": {
+        "type": "string"
+    }
+}

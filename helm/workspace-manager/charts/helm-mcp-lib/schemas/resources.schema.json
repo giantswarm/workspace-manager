@@ -1,0 +1,17 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "https://raw.githubusercontent.com/yannh/kubernetes-json-schema/refs/heads/master/v1.33.1/resourcerequirements-v1.json",
+    "description": "The server container's resources, merged over the default, which covers the 7-day p99 usage of the managers on gazelle and graveler (2026-12-04: under 90 MiB and 6 millicores). The memory limit sets GOMEMLIMIT (goSettings).",
+    "default": {
+        "requests": {
+            "cpu": "50m",
+            "memory": "128Mi",
+            "ephemeral-storage": "64Mi"
+        },
+        "limits": {
+            "cpu": "500m",
+            "memory": "256Mi",
+            "ephemeral-storage": "256Mi"
+        }
+    }
+}

@@ -1,0 +1,9 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "array",
+    "description": "Variables appended to the server container's env; a name already rendered by the library or the chart is replaced.",
+    "default": [],
+    "items": {
+        "$ref": "https://raw.githubusercontent.com/yannh/kubernetes-json-schema/refs/heads/master/v1.33.1/envvar-v1.json"
+    }
+}

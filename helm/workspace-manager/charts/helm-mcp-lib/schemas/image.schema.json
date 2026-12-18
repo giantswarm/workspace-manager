@@ -1,0 +1,39 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "description": "The server's image. helm-mcp-lib fills in every key left out.",
+    "additionalProperties": false,
+    "properties": {
+        "registry": {
+            "type": "string",
+            "description": "The registry host; empty leaves it out of the reference.",
+            "default": "gsoci.azurecr.io"
+        },
+        "repository": {
+            "type": "string",
+            "description": "The repository; empty is giantswarm/<the chart's name>.",
+            "default": ""
+        },
+        "tag": {
+            "type": "string",
+            "description": "The tag; empty is the chart's appVersion.",
+            "default": ""
+        },
+        "digest": {
+            "type": "string",
+            "description": "The image's digest, sha256:<64 hex digits>, appended to the tag so the pod runs exactly that image.",
+            "default": "",
+            "pattern": "^(sha256:[a-f0-9]{64})?$"
+        },
+        "pullPolicy": {
+            "type": "string",
+            "description": "The container's imagePullPolicy.",
+            "default": "IfNotPresent",
+            "enum": [
+                "Always",
+                "IfNotPresent",
+                "Never"
+            ]
+        }
+    }
+}

@@ -1,0 +1,172 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "helm-mcp-lib values",
+    "description": "Every value helm-mcp-lib reads from the chart that depends on it. A chart's own schema references this one at its root and closes the root with unevaluatedProperties: false, so its values are these plus the chart's own.",
+    "type": "object",
+    "properties": {
+        "affinity": {
+            "$ref": "affinity.schema.json"
+        },
+        "args": {
+            "$ref": "args.schema.json"
+        },
+        "autoscaling": {
+            "$ref": "autoscaling.schema.json"
+        },
+        "ciliumNetworkPolicy": {
+            "$ref": "ciliumNetworkPolicy.schema.json"
+        },
+        "extraArgs": {
+            "$ref": "extraArgs.schema.json"
+        },
+        "extraContainers": {
+            "$ref": "extraContainers.schema.json"
+        },
+        "extraEnv": {
+            "$ref": "extraEnv.schema.json"
+        },
+        "extraEnvFrom": {
+            "$ref": "extraEnvFrom.schema.json"
+        },
+        "fullnameOverride": {
+            "type": "string",
+            "description": "Replaces the whole object name.",
+            "default": ""
+        },
+        "global": {
+            "type": [
+                "object",
+                "null"
+            ],
+            "description": "Values shared with the platform. helm-mcp-lib reads global.domain, global.identity, global.gatewayApi and global.observability.",
+            "additionalProperties": true
+        },
+        "goSettings": {
+            "$ref": "goSettings.schema.json"
+        },
+        "helm-mcp-lib": {
+            "type": "object",
+            "title": "Library chart",
+            "description": "The key Helm adds for the helm-mcp-lib dependency. Its templates read the chart's own values, not this.",
+            "additionalProperties": true
+        },
+        "httpRoute": {
+            "$ref": "httpRoute.schema.json"
+        },
+        "image": {
+            "$ref": "image.schema.json"
+        },
+        "imagePullSecrets": {
+            "$ref": "imagePullSecrets.schema.json"
+        },
+        "initContainers": {
+            "$ref": "initContainers.schema.json"
+        },
+        "lifecycle": {
+            "$ref": "lifecycle.schema.json"
+        },
+        "livenessProbe": {
+            "$ref": "livenessProbe.schema.json"
+        },
+        "mcp": {
+            "$ref": "mcp.schema.json"
+        },
+        "muster": {
+            "type": "object",
+            "description": "The server's registration with muster.",
+            "additionalProperties": false,
+            "properties": {
+                "mcpServer": {
+                    "$ref": "musterMCPServer.schema.json"
+                }
+            }
+        },
+        "nameOverride": {
+            "type": "string",
+            "description": "Replaces the chart's name in object names and labels.",
+            "default": ""
+        },
+        "networkPolicy": {
+            "$ref": "networkPolicy.schema.json"
+        },
+        "nodeSelector": {
+            "$ref": "nodeSelector.schema.json"
+        },
+        "oauth": {
+            "$ref": "oauth.schema.json"
+        },
+        "observability": {
+            "type": "object",
+            "description": "The server's metrics endpoint and OpenTelemetry export.",
+            "additionalProperties": false,
+            "properties": {
+                "metrics": {
+                    "$ref": "metrics.schema.json"
+                },
+                "otel": {
+                    "$ref": "otel.schema.json"
+                }
+            }
+        },
+        "podAnnotations": {
+            "$ref": "podAnnotations.schema.json"
+        },
+        "podDisruptionBudget": {
+            "$ref": "podDisruptionBudget.schema.json"
+        },
+        "podLabels": {
+            "$ref": "podLabels.schema.json"
+        },
+        "podSecurityContext": {
+            "$ref": "podSecurityContext.schema.json"
+        },
+        "priorityClassName": {
+            "$ref": "priorityClassName.schema.json"
+        },
+        "readinessProbe": {
+            "$ref": "readinessProbe.schema.json"
+        },
+        "replicaCount": {
+            "$ref": "replicaCount.schema.json"
+        },
+        "resources": {
+            "$ref": "resources.schema.json"
+        },
+        "revisionHistoryLimit": {
+            "$ref": "revisionHistoryLimit.schema.json"
+        },
+        "securityContext": {
+            "$ref": "securityContext.schema.json"
+        },
+        "service": {
+            "$ref": "service.schema.json"
+        },
+        "serviceAccount": {
+            "$ref": "serviceAccount.schema.json"
+        },
+        "startupProbe": {
+            "$ref": "startupProbe.schema.json"
+        },
+        "strategy": {
+            "$ref": "strategy.schema.json"
+        },
+        "terminationGracePeriodSeconds": {
+            "$ref": "terminationGracePeriodSeconds.schema.json"
+        },
+        "tolerations": {
+            "$ref": "tolerations.schema.json"
+        },
+        "topologySpreadConstraints": {
+            "$ref": "topologySpreadConstraints.schema.json"
+        },
+        "verticalPodAutoscaler": {
+            "$ref": "verticalPodAutoscaler.schema.json"
+        },
+        "volumeMounts": {
+            "$ref": "volumeMounts.schema.json"
+        },
+        "volumes": {
+            "$ref": "volumes.schema.json"
+        }
+    }
+}

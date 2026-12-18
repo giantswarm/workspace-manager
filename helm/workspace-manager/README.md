@@ -69,6 +69,10 @@ Manages the Agent Platform's workspaces, the sources agent sessions work on and 
 | mcp.path | string | `"/mcp"` | MCP endpoint path. |
 | mcp.allowedHosts | list | `[]` | Host header values the MCP endpoint accepts besides loopback (`MCP_ALLOWED_HOSTS`): the public host name, when a proxy in the same pod forwards to a loopback listener and keeps the original `Host`. With any listed, every request's `Host` must be one of them. |
 | mcp.allowedOrigins | list | `[]` | Browser origins (`scheme://host[:port]`) the MCP endpoint serves besides its own (`MCP_ALLOWED_ORIGINS`), for a web application on another origin that calls it directly. Cross-origin browser requests are refused otherwise. |
+| github.oauth.client.providerName | string | `""` |  |
+| github.oauth.client.id | string | `""` |  |
+| github.oauth.client.secretKeyRef.name | string | `""` |  |
+| github.oauth.client.secretKeyRef.key | string | `"clientSecret"` |  |
 | githubOAuth.provider | string | `""` |  |
 | githubOAuth.clientID | string | `""` |  |
 | githubOAuth.clientSecretRef.name | string | `""` |  |
