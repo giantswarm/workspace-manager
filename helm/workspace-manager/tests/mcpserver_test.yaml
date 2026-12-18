@@ -294,3 +294,29 @@ tests:
             rule: Deny
     asserts:
       - failedTemplate: {}
+
+  - it: renders the library's auth fields beyond forwardToken and requiredAudiences
+    template: templates/mcpserver.yaml
+    set:
+      muster:
+        mcpServer:
+          auth:
+            principalAudience: workspace-manager
+            grantScope: session
+    asserts:
+      - equal:
+          path: spec.auth.principalAudience
+          value: workspace-manager
+      - equal:
+          path: spec.auth.grantScope
+          value: session
+
+  - it: refuses an auth key the library's schema does not define
+    template: templates/mcpserver.yaml
+    set:
+      muster:
+        mcpServer:
+          auth:
+            unknownKey: true
+    asserts:
+      - failedTemplate: {}
