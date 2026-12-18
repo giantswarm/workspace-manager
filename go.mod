@@ -4,7 +4,7 @@ go 1.26.7
 
 require (
 	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20261204210525-474a40234d2e.2
-	github.com/giantswarm/gitops-commit v0.23.1
+	github.com/giantswarm/gitops-commit v0.23.2-0.20261218000920-44a9a26af947
 	github.com/giantswarm/mcp-oauth v1.40.2
 	github.com/giantswarm/mcp-toolkit v0.23.2
 	github.com/giantswarm/mcp-toolkit/k8s v0.6.0

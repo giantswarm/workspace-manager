@@ -7,9 +7,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/url"
-	"strconv"
 	"sync"
 	"time"
 
@@ -94,44 +91,21 @@ func (s *installationTokens) Token() (*oauth2.Token, error) {
 	if err != nil {
 		return nil, err
 	}
-	id, err := s.installation(oauth2.StaticTokenSource(&oauth2.Token{AccessToken: appJWT}))
+	remote, err := s.k.remoteFor(oauth2.StaticTokenSource(&oauth2.Token{AccessToken: appJWT}))
 	if err != nil {
 		return nil, err
 	}
-
-	req, err := http.NewRequestWithContext(s.ctx, http.MethodPost,
-		s.k.api.String()+"/app/installations/"+strconv.FormatInt(id, 10)+"/access_tokens", nil)
+	id, found, err := remote.FindInstallation(s.ctx, s.owner)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("installation on %s: %w", s.owner, err)
 	}
-	req.Header.Set("Authorization", "Bearer "+appJWT)
-	var tok struct {
-		Token     string    `json:"token"`
-		ExpiresAt time.Time `json:"expires_at"`
+	if !found {
+		return nil, fmt.Errorf("the GitHub App %s is not installed on %s", s.k.v.App.ID, s.owner)
 	}
-	if _, err := s.k.do(req, http.StatusCreated, &tok); err != nil {
+	token, expires, err := remote.InstallationToken(s.ctx, id)
+	if err != nil {
 		return nil, fmt.Errorf("installation token on %s: %w", s.owner, err)
 	}
-	s.token = &oauth2.Token{AccessToken: tok.Token, TokenType: "Bearer", Expiry: tok.ExpiresAt}
+	s.token = &oauth2.Token{AccessToken: token, TokenType: "Bearer", Expiry: expires}
 	return s.token, nil
-}
-
-// installation looks the App's installation on the owner up: an
-// organization's, else a user account's.
-func (s *installationTokens) installation(app oauth2.TokenSource) (int64, error) {
-	owner := url.PathEscape(s.owner)
-	for _, path := range []string{"/orgs/" + owner + "/installation", "/users/" + owner + "/installation"} {
-		var inst struct {
-			ID int64 `json:"id"`
-		}
-		err := s.k.get(s.ctx, app, path, &inst)
-		if err == nil {
-			return inst.ID, nil
-		}
-		var se *statusError
-		if !errors.As(err, &se) || se.status != http.StatusNotFound {
-			return 0, fmt.Errorf("installation on %s: %w", s.owner, err)
-		}
-	}
-	return 0, fmt.Errorf("the GitHub App %s is not installed on %s", s.k.v.App.ID, s.owner)
 }

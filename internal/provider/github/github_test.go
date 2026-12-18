@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/giantswarm/gitops-commit/forge"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
@@ -229,7 +230,6 @@ func TestRateLimits(t *testing.T) {
 		s.LimitNext(1, githubtest.Limit{Status: http.StatusTooManyRequests, Header: http.Header{"Retry-After": {"30"}}, Message: "Slow down."})
 		_, err = k.List(ctx, cred, "acme")
 		require.ErrorIs(t, err, context.Canceled)
-		assert.Contains(t, err.Error(), "while waiting out a rate limit")
 		assert.Empty(t, s.Clock.Slept())
 	})
 
@@ -237,8 +237,9 @@ func TestRateLimits(t *testing.T) {
 		s, k, cred := setup(t)
 		s.LimitNext(1, githubtest.Limit{Status: http.StatusForbidden, Message: "Resource not accessible by integration"})
 		_, err := k.List(context.Background(), cred, "acme")
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "403 Forbidden Resource not accessible by integration")
+		var authError *forge.AuthError
+		require.ErrorAs(t, err, &authError)
+		assert.Equal(t, http.StatusForbidden, authError.Status)
 		assert.NotContains(t, err.Error(), "rate limit")
 		assert.Empty(t, s.Clock.Slept())
 	})

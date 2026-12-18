@@ -24,13 +24,38 @@ elicitation to complete the browser flow. The previous muster grant remains a
 fallback during migration. Workspace mirroring and Session Git use their
 existing credentials.
 
+## Installation upgrade and recovery
+
+Inventory each installation's workspace Organizations, forge instances, and
+callers of the MCP endpoint. A Workspace records its Organization and the
+forge owner of each repository. GitHub user grants bind to the verified
+identity issuer and subject. Preserve the Workspace resources, claims, and
+the release's OAuth issuer, encryption key, and Valkey key prefix across an
+in-place upgrade. Record any installation-specific identity mapping before
+changing it. The existing kagent Session admission contract uses the
+caller's verified email in the signed workspace grant.
+
+On Agent Platform, reconcile one installation with the released connectivity
+chart and Workspace Manager together. Confirm the GitHub App callback and
+Dex client are ready before the first consent. Keep the compatible muster
+grant path enabled during the overlap release.
+
+For recovery, restore the previous chart and its OAuth, Valkey, and provider
+references through the installation's GitOps configuration. Preserve the
+existing workspace volumes and Secrets. Repeat an authenticated workspace
+call through muster after Flux reports Ready. If the upgrade changed the
+identity issuer, subject, or GitHub App registration, the caller must
+complete consent for that identity and App.
+
 ## Rollout checks
 
 During the overlap, exercise an authenticated workspace call with an existing
 muster grant and another call using workspace-manager's own grant with no
 forwarded forge token. Run a private Git push dry run from a workspace Session
 after the Session credential has refreshed, and confirm the dry run created no
-remote branch.
+remote branch. Check that an authenticated viewer outside the workspace's
+Organization is refused, and that a caller without URL elicitation support
+receives a refusal without a connect URL.
 
 On the kagent 2.0 line, exercise an authenticated GitHub call from a Session
 without a workspace when its egress policy allows GitHub. Start another Session
