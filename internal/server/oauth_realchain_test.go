@@ -216,12 +216,17 @@ func resolveTestHosts(t *testing.T, ip net.IP, hosts ...string) {
 
 func (p *privateIdP) idToken(t *testing.T, aud []string) string {
 	t.Helper()
+	return p.callerIDToken(t, aud, "sub-admin", "admin@lab.local", "platform-admins")
+}
+
+func (p *privateIdP) callerIDToken(t *testing.T, aud []string, subject, email string, groups ...string) string {
+	t.Helper()
 	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: p.key},
 		(&jose.SignerOptions{}).WithHeader("kid", privateTestKID).WithType("JWT"))
 	require.NoError(t, err)
-	claims := jwt.Claims{Issuer: p.issuer, Subject: "sub-admin", Audience: jwt.Audience(aud),
+	claims := jwt.Claims{Issuer: p.issuer, Subject: subject, Audience: jwt.Audience(aud),
 		Expiry: jwt.NewNumericDate(time.Now().Add(30 * time.Minute)), IssuedAt: jwt.NewNumericDate(time.Now().Add(-time.Minute))}
-	extra := map[string]any{"email": "admin@lab.local", "email_verified": true, "name": "Lab Admin", "groups": []string{"platform-admins"}}
+	extra := map[string]any{"email": email, "email_verified": true, "groups": groups}
 	tok, err := jwt.Signed(signer).Claims(claims).Claims(extra).Serialize()
 	require.NoError(t, err)
 	return tok
