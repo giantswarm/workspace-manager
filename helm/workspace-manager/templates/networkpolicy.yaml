@@ -2,7 +2,11 @@
 {{- $ingress := include "workspace-manager.networkIngress" . | fromYamlArray -}}
 {{- $egress := include "workspace-manager.networkEgress" . | fromYamlArray -}}
 {{- $values := deepCopy .Values -}}
-{{- $_ := set $values.networkPolicy "ingress" list -}}
+{{- range $key := list "ingress" "egress" -}}
+{{- if not (kindIs "slice" (get $values.networkPolicy $key)) -}}
+{{- $_ := set $values.networkPolicy $key list -}}
+{{- end -}}
+{{- end -}}
 {{- $context := dict "Values" $values "Release" .Release "Chart" .Chart -}}
 {{ include "helm-mcp-lib.networkPolicy" (dict "ctx" $context "ingress" $ingress "egress" $egress) }}
 {{- end }}

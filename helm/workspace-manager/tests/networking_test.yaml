@@ -213,3 +213,38 @@ tests:
       - equal:
           path: metadata.labels["observability.giantswarm.io/tenant"]
           value: workspace
+
+  - it: writes networkPolicy.ingress and egress as given beside the rules of the chart's own keys
+    template: templates/networkpolicy.yaml
+    set:
+      networkPolicy:
+        enabled: true
+        ingress:
+          - from:
+              - podSelector:
+                  matchLabels:
+                    app: probe
+            ports:
+              - port: 8080
+                protocol: TCP
+        egress:
+          - to:
+              - ipBlock:
+                  cidr: 10.0.0.0/8
+    asserts:
+      - contains:
+          path: spec.ingress
+          content:
+            from:
+              - podSelector:
+                  matchLabels:
+                    app: probe
+            ports:
+              - port: 8080
+                protocol: TCP
+      - contains:
+          path: spec.egress
+          content:
+            to:
+              - ipBlock:
+                  cidr: 10.0.0.0/8

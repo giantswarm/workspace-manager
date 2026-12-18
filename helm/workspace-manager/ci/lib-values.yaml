@@ -1,0 +1,50 @@
+# CI case for the helm-mcp-lib blocks in the library's own layout:
+# muster.mcpServer.auth beyond forwardToken, oauth.authorizationServer.openIDProvider
+# and its siblings, networkPolicy.ingress and egress, observability.metrics.serviceMonitor.
+oauth:
+  enabled: true
+  encryptionKey:
+    secretKeyRef:
+      name: workspace-manager-encryption
+  resourceServer:
+    requireResourceAccessTokens: true
+    additionalResources:
+      - https://workspace-manager.example.test/other
+  authorizationServer:
+    issuer: https://workspace-manager.example.test
+    accessTokenFormat: opaque
+    openIDProvider:
+      type: dex
+      issuer: https://dex.example.test
+      client:
+        id: workspace-manager
+        secretKeyRef:
+          name: workspace-manager-dex
+    endpoints:
+      introspection: true
+muster:
+  mcpServer:
+    enabled: true
+    auth:
+      requiredAudiences:
+        - dex-k8s-authenticator
+      principalAudience: workspace-manager
+networkPolicy:
+  enabled: true
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: probe
+      ports:
+        - port: 8080
+          protocol: TCP
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 10.0.0.0/8
+observability:
+  metrics:
+    serviceMonitor:
+      enabled: true
+      interval: 30s

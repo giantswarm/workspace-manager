@@ -1,5 +1,1591 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "_definitions.json": {
+            "definitions": {
+                "io.k8s.api.networking.v1.IPBlock": {
+                    "type": "object",
+                    "description": "IPBlock describes a particular CIDR (Ex. \"192.168.1.0/24\",\"2001:db8::/64\") that is allowed to the pods matched by a NetworkPolicySpec's podSelector. The except entry describes CIDRs that should not be included within this rule.",
+                    "required": [
+                        "cidr"
+                    ],
+                    "properties": {
+                        "cidr": {
+                            "type": "string",
+                            "description": "cidr is a string representing the IPBlock Valid examples are \"192.168.1.0/24\" or \"2001:db8::/64\""
+                        },
+                        "except": {
+                            "type": "array",
+                            "description": "except is a slice of CIDRs that should not be included within an IPBlock Valid examples are \"192.168.1.0/24\" or \"2001:db8::/64\" Except values will be rejected if they are outside the cidr range",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                },
+                "io.k8s.api.networking.v1.NetworkPolicyPeer": {
+                    "type": "object",
+                    "description": "NetworkPolicyPeer describes a peer to allow traffic to/from. Only certain combinations of fields are allowed",
+                    "properties": {
+                        "ipBlock": {
+                            "$ref": "#/$defs/_definitions.json/definitions/io.k8s.api.networking.v1.IPBlock",
+                            "description": "ipBlock defines policy on a particular IPBlock. If this field is set then neither of the other fields can be."
+                        },
+                        "namespaceSelector": {
+                            "$ref": "#/$defs/_definitions.json/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.LabelSelector",
+                            "description": "namespaceSelector selects namespaces using cluster-scoped labels. This field follows standard label selector semantics; if present but empty, it selects all namespaces.\n\nIf podSelector is also set, then the NetworkPolicyPeer as a whole selects the pods matching podSelector in the namespaces selected by namespaceSelector. Otherwise it selects all pods in the namespaces selected by namespaceSelector."
+                        },
+                        "podSelector": {
+                            "$ref": "#/$defs/_definitions.json/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.LabelSelector",
+                            "description": "podSelector is a label selector which selects pods. This field follows standard label selector semantics; if present but empty, it selects all pods.\n\nIf namespaceSelector is also set, then the NetworkPolicyPeer as a whole selects the pods matching podSelector in the Namespaces selected by NamespaceSelector. Otherwise it selects the pods matching podSelector in the policy's own namespace."
+                        }
+                    }
+                },
+                "io.k8s.api.networking.v1.NetworkPolicyPort": {
+                    "type": "object",
+                    "description": "NetworkPolicyPort describes a port to allow traffic on",
+                    "properties": {
+                        "endPort": {
+                            "type": "integer",
+                            "description": "endPort indicates that the range of ports from port to endPort if set, inclusive, should be allowed by the policy. This field cannot be defined if the port field is not defined or if the port field is defined as a named (string) port. The endPort must be equal or greater than port.",
+                            "format": "int32"
+                        },
+                        "port": {
+                            "$ref": "#/$defs/_definitions.json/definitions/io.k8s.apimachinery.pkg.util.intstr.IntOrString",
+                            "description": "port represents the port on the given protocol. This can either be a numerical or named port on a pod. If this field is not provided, this matches all port names and numbers. If present, only traffic on the specified protocol AND port will be matched."
+                        },
+                        "protocol": {
+                            "type": "string",
+                            "description": "protocol represents the protocol (TCP, UDP, or SCTP) which traffic must match. If not specified, this field defaults to TCP."
+                        }
+                    }
+                },
+                "io.k8s.apimachinery.pkg.apis.meta.v1.LabelSelector": {
+                    "type": "object",
+                    "description": "A label selector is a label query over a set of resources. The result of matchLabels and matchExpressions are ANDed. An empty label selector matches all objects. A null label selector matches no objects.",
+                    "properties": {
+                        "matchExpressions": {
+                            "type": "array",
+                            "description": "matchExpressions is a list of label selector requirements. The requirements are ANDed.",
+                            "items": {
+                                "$ref": "#/$defs/_definitions.json/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.LabelSelectorRequirement"
+                            }
+                        },
+                        "matchLabels": {
+                            "type": "object",
+                            "description": "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels map is equivalent to an element of matchExpressions, whose key field is \"key\", the operator is \"In\", and the values array contains only \"value\". The requirements are ANDed.",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                },
+                "io.k8s.apimachinery.pkg.apis.meta.v1.LabelSelectorRequirement": {
+                    "type": "object",
+                    "description": "A label selector requirement is a selector that contains values, a key, and an operator that relates the key and values.",
+                    "required": [
+                        "key",
+                        "operator"
+                    ],
+                    "properties": {
+                        "key": {
+                            "type": "string",
+                            "description": "key is the label key that the selector applies to."
+                        },
+                        "operator": {
+                            "type": "string",
+                            "description": "operator represents a key's relationship to a set of values. Valid operators are In, NotIn, Exists and DoesNotExist."
+                        },
+                        "values": {
+                            "type": "array",
+                            "description": "values is an array of string values. If the operator is In or NotIn, the values array must be non-empty. If the operator is Exists or DoesNotExist, the values array must be empty. This array is replaced during a strategic merge patch.",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                },
+                "io.k8s.apimachinery.pkg.util.intstr.IntOrString": {
+                    "oneOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "integer"
+                        }
+                    ]
+                }
+            }
+        },
+        "githubOAuth.schema.json": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "client": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "id": {
+                            "type": "string",
+                            "description": "OAuth client ID of the GitHub App."
+                        },
+                        "providerName": {
+                            "type": "string",
+                            "description": "Name of the configured GitHub provider, for managers with named providers."
+                        },
+                        "secretKeyRef": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "key": {
+                                    "type": "string",
+                                    "description": "Key in the Secret containing the GitHub App OAuth client secret.",
+                                    "default": "clientSecret"
+                                },
+                                "name": {
+                                    "type": "string",
+                                    "description": "Name of the Secret containing the GitHub App OAuth client secret."
+                                }
+                            }
+                        }
+                    }
+                },
+                "tokenExchange": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "audience": {
+                            "type": "string",
+                            "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)?$"
+                        },
+                        "caSecretName": {
+                            "type": "string"
+                        },
+                        "clientID": {
+                            "type": "string"
+                        },
+                        "clientSecret": {
+                            "type": "string"
+                        },
+                        "existingSecret": {
+                            "type": "string"
+                        },
+                        "tokenEndpoint": {
+                            "type": "string",
+                            "description": "RFC 8693 endpoint that returns the caller's GitHub grant."
+                        }
+                    }
+                }
+            }
+        },
+        "httpRoute.schema.json": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "description": "The server's Gateway API HTTPRoute. helm-mcp-lib fills in every key left out.",
+            "additionalProperties": false,
+            "properties": {
+                "annotations": {
+                    "type": "object",
+                    "description": "Annotations of the HTTPRoute.",
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "default": {}
+                },
+                "enabled": {
+                    "type": "boolean",
+                    "description": "Render the HTTPRoute.",
+                    "default": false
+                },
+                "hostnames": {
+                    "type": "array",
+                    "description": "Hostnames the route matches; empty means <fullname>.<global.domain> when global.domain is set, else the listener's.",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": []
+                },
+                "labels": {
+                    "type": "object",
+                    "description": "Labels of the HTTPRoute, after the library's own.",
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "default": {}
+                },
+                "parentRefs": {
+                    "type": "array",
+                    "description": "The Gateways or listeners the route attaches to; empty means global.gatewayApi.parentRefs. One of the two is required while enabled.",
+                    "items": {
+                        "type": "object",
+                        "required": [
+                            "name"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                            "group": {
+                                "type": "string"
+                            },
+                            "kind": {
+                                "type": "string"
+                            },
+                            "name": {
+                                "type": "string"
+                            },
+                            "namespace": {
+                                "type": "string"
+                            },
+                            "port": {
+                                "type": "integer",
+                                "maximum": 65535,
+                                "minimum": 1
+                            },
+                            "sectionName": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "default": []
+                },
+                "rules": {
+                    "type": "array",
+                    "description": "The route's rules. Each rule's matches, filters and timeouts are Gateway API HTTPRouteMatch, HTTPRouteFilter and HTTPRouteTimeouts objects. The library adds a backendRef to its Service at the rule's backendPort or service.port.",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                            "backendPort": {
+                                "type": "integer",
+                                "description": "The Service port number to write to backendRefs[].port. Must match service.port or a configured service.mcpPort. If omitted, uses service.port.",
+                                "maximum": 65535,
+                                "minimum": 1
+                            },
+                            "filters": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "description": "A Gateway API HTTPRouteFilter.",
+                                    "additionalProperties": true
+                                }
+                            },
+                            "matches": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "description": "A Gateway API HTTPRouteMatch.",
+                                    "additionalProperties": true
+                                }
+                            },
+                            "timeouts": {
+                                "type": "object",
+                                "description": "The rule's Gateway API HTTPRouteTimeouts (Standard since Gateway API v1.2). 0s turns a timeout off, e.g. request: 0s for long MCP streams.",
+                                "additionalProperties": false,
+                                "properties": {
+                                    "backendRequest": {
+                                        "type": "string",
+                                        "description": "The time the gateway waits for one request to the backend, retries apart; at most request.",
+                                        "pattern": "^([0-9]{1,5}(h|m|s|ms)){1,4}$"
+                                    },
+                                    "request": {
+                                        "type": "string",
+                                        "description": "The time the gateway waits for the whole response to a request.",
+                                        "pattern": "^([0-9]{1,5}(h|m|s|ms)){1,4}$"
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "default": [
+                        {
+                            "matches": [
+                                {
+                                    "path": {
+                                        "type": "PathPrefix",
+                                        "value": "/"
+                                    }
+                                }
+                            ]
+                        }
+                    ],
+                    "minItems": 1
+                }
+            }
+        },
+        "mcp.schema.json": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "description": "The server's MCP endpoint. helm-mcp-lib fills in every key left out.",
+            "additionalProperties": false,
+            "properties": {
+                "allowedHosts": {
+                    "type": "array",
+                    "description": "Host header values the server is reached by (mcp-toolkit MCP_ALLOWED_HOSTS). Empty, only a request on a loopback listener has its Host checked; with any listed, every request's Host must be one of them or a loopback host, the Service name muster calls included. List the public host when a proxy in the pod forwards to a loopback listener.",
+                    "items": {
+                        "type": "string",
+                        "minLength": 1
+                    },
+                    "default": []
+                },
+                "allowedOrigins": {
+                    "type": "array",
+                    "description": "Browser origins trusted for cross-origin MCP requests (mcp-toolkit MCP_ALLOWED_ORIGINS), each scheme://host[:port] with scheme http or https.",
+                    "items": {
+                        "type": "string",
+                        "pattern": "^https?://[^/?#]+$"
+                    },
+                    "default": []
+                },
+                "path": {
+                    "type": "string",
+                    "description": "The MCP endpoint's path on the http port.",
+                    "default": "/mcp",
+                    "pattern": "^/"
+                }
+            }
+        },
+        "metrics.schema.json": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "description": "The server's Prometheus metrics endpoint. helm-mcp-lib fills in every key left out.",
+            "additionalProperties": false,
+            "properties": {
+                "enabled": {
+                    "type": "boolean",
+                    "description": "Expose the container port named metrics on the Service.",
+                    "default": true
+                },
+                "port": {
+                    "type": "integer",
+                    "description": "The metrics port, on the container and the Service.",
+                    "default": 9464,
+                    "maximum": 65535,
+                    "minimum": 1
+                },
+                "serviceMonitor": {
+                    "type": "object",
+                    "description": "The server's Prometheus Operator ServiceMonitor, rendered while enabled is true here and on the metrics block.",
+                    "additionalProperties": false,
+                    "properties": {
+                        "enabled": {
+                            "type": "boolean",
+                            "description": "Render the ServiceMonitor; the cluster must serve monitoring.coreos.com/v1.",
+                            "default": false
+                        },
+                        "interval": {
+                            "type": "string",
+                            "description": "The scrape interval; empty uses Prometheus's.",
+                            "default": "60s"
+                        },
+                        "labels": {
+                            "type": "object",
+                            "description": "Labels of the ServiceMonitor. observability.giantswarm.io/tenant is required: it routes the series to their tenant.",
+                            "additionalProperties": {
+                                "type": "string"
+                            },
+                            "default": {
+                                "observability.giantswarm.io/tenant": "giantswarm"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "musterMCPServer.schema.json": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "description": "The server's muster MCPServer. Every field but enabled, name, namespace, displayName and labels is the MCPServer spec field of the same name (muster.giantswarm.io/v1alpha1); type and url are the library's. helm-mcp-lib fills in every key left out.",
+            "additionalProperties": false,
+            "properties": {
+                "description": {
+                    "type": "string",
+                    "description": "Description provides a human-readable description of this MCP server's purpose.",
+                    "default": "",
+                    "maxLength": 500
+                },
+                "approval": {
+                    "type": "object",
+                    "description": "Approval sets, per tool of this server, whether a call runs (Allow), asks a person first (Ask) or is hidden and refused (Block). It is set by the server's connector admins: whoever may update MCPServers in its namespace.",
+                    "additionalProperties": false,
+                    "properties": {
+                        "rule": {
+                            "type": "string",
+                            "description": "Rule is what a tool without its own entry in Tools gets, a tool the\nserver adds later included: Allow, Ask or Block (hidden and refused\nlike a tool's own Block). Unset, such a tool is Allow.",
+                            "enum": [
+                                "Allow",
+                                "Ask",
+                                "Block"
+                            ]
+                        },
+                        "tools": {
+                            "type": "object",
+                            "description": "Tools maps a tool's own name, as the server lists it (without\nspec.toolPrefix, the family name or muster's x_ prefix), to Allow, Ask\nor Block. An entry wins over Rule.",
+                            "additionalProperties": {
+                                "type": "string",
+                                "enum": [
+                                    "Allow",
+                                    "Ask",
+                                    "Block"
+                                ]
+                            },
+                            "maxProperties": 512
+                        }
+                    },
+                    "default": {}
+                },
+                "auth": {
+                    "type": "object",
+                    "description": "spec.auth, rendered while oauth.enabled.",
+                    "additionalProperties": false,
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "description": "Type specifies the authentication type. Supported values:   - \"oauth\": OAuth 2.0/OIDC authentication   - \"none\": No authentication   - \"sigv4\": AWS Signature Version 4, signed with muster's own machine     identity. See SigV4.",
+                            "enum": [
+                                "oauth",
+                                "none",
+                                "sigv4"
+                            ],
+                            "default": "oauth"
+                        },
+                        "authorizationServer": {
+                            "description": "AuthorizationServer is an opt-out for backends that don't publish RFC 9728 Protected Resource Metadata. When set, muster's per-server OAuth login flow (core_auth_login) skips PRM probing and uses these values directly. muster logs each override use at INFO so non-compliance is observable. Empty means unset.",
+                            "default": {},
+                            "anyOf": [
+                                {
+                                    "const": {}
+                                },
+                                {
+                                    "type": "object",
+                                    "required": [
+                                        "issuer"
+                                    ],
+                                    "properties": {
+                                        "authorizationEndpoint": {
+                                            "type": "string",
+                                            "description": "AuthorizationEndpoint is the authorization server's authorization\nendpoint. Set it together with TokenEndpoint for an authorization server\nthat publishes no RFC 8414 / OIDC discovery document (GitHub:\nhttps://github.com/login/oauth/authorize). muster then performs no\ndiscovery for this issuer and assumes S256 PKCE support, which the\noperator asserts by pinning the endpoints.",
+                                            "pattern": "^https://[^/?#]+(/[^?#]*[^/?#])?$"
+                                        },
+                                        "clientCredentialsSecretRef": {
+                                            "type": "object",
+                                            "description": "ClientCredentialsSecretRef references a Kubernetes Secret holding a\nclient registered with this authorization server out of band (a GitHub\nApp or OAuth App). When set, muster identifies itself with these\ncredentials instead of its Client ID Metadata Document or a dynamic\nregistration -- the only option against an authorization server that\nsupports neither. The secret carries `client-id` and `client-secret`\n(key names configurable in the reference).",
+                                            "required": [
+                                                "name"
+                                            ],
+                                            "additionalProperties": false,
+                                            "properties": {
+                                                "clientIdKey": {
+                                                    "type": "string",
+                                                    "description": "ClientIDKey is the key in the secret data that contains the client ID.\nDefaults to \"client-id\" if not specified."
+                                                },
+                                                "clientSecretKey": {
+                                                    "type": "string",
+                                                    "description": "ClientSecretKey is the key in the secret data that contains the client secret.\nDefaults to \"client-secret\" if not specified."
+                                                },
+                                                "name": {
+                                                    "type": "string",
+                                                    "description": "Name is the name of the Kubernetes Secret.\nRequired."
+                                                },
+                                                "namespace": {
+                                                    "type": "string",
+                                                    "description": "Namespace is the Kubernetes namespace where the secret is located.\nIf not specified, defaults to the MCPServer's namespace. An MCPServer\noutside muster's own namespace may name only its own namespace here;\nmuster refuses the server otherwise."
+                                                }
+                                            }
+                                        },
+                                        "expectedIssuer": {
+                                            "type": "string",
+                                            "description": "ExpectedIssuer is the issuer identifier the authorization server itself\npublishes and puts in the RFC 9207 `iss` parameter of its authorization\nresponses, when that differs from Issuer. Issuer stays the identity the\ngrants are filed under; ExpectedIssuer only decides which value a\npresent `iss` on the callback has to equal. Set it when several\nMCPServers pin one authorization server under different identities so\ntheir grants stay apart -- two GitHub Apps, say: each is pinned under\nits own identity (https://github.com/apps/<slug>) with ExpectedIssuer\nhttps://github.com/login/oauth, the issuer GitHub sends. Needs\nAuthorizationEndpoint and TokenEndpoint. Default: Issuer.",
+                                            "pattern": "^https://[^/?#]+(/[^?#]*[^/?#])?$"
+                                        },
+                                        "grantScope": {
+                                            "type": "string",
+                                            "description": "GrantScope decides whom a token obtained from this authorization server\nbelongs to. `session` (the default) keeps today's behavior: the token is\nbound to the login session that completed the browser flow, so every new\nsession signs in again. `subject` files the token under the user's\nidentity as well, so any later session of the same person -- another\nclient, a re-login, a front-end whose bearer rotates -- reuses the grant\nwithout a new consent, until the person signs out of this server\n(`core_auth_logout`) or everywhere. Use `subject` for external accounts\nthe person owns (GitHub), never for tokens that carry session-specific\nauthority. MCPServerAuth.GrantScope says the same for a server that\ndiscovers its authorization server instead of pinning it.",
+                                            "enum": [
+                                                "session",
+                                                "subject"
+                                            ]
+                                        },
+                                        "issuer": {
+                                            "type": "string",
+                                            "description": "Issuer is the OAuth 2.0 / OIDC issuer URL of the authorization server\nthe sign-in runs against, and the identity the session's grants are\nfiled under. It takes precedence over the authorization server the\nendpoint's own RFC 9728 metadata names: the browser flow, the token\nstore, the connection and core_auth_logout all use this issuer, so an\nendpoint that accepts tokens from an authorization server other than the\none it advertises is pinned by naming the accepting one here. It may be\nmuster's own identity provider; muster keeps the session's login token\napart from the grant. A change to this field takes effect on the next\ncore_auth_login, without a restart.\nmuster fetches AS metadata via the existing OAuth client, which performs\nRFC 8414 / OIDC discovery against this issuer -- unless\nAuthorizationEndpoint and TokenEndpoint are set, in which case no\ndiscovery happens and the issuer is only that identity. When the\nauthorization server publishes a different issuer identifier than the\nidentity pinned here, set ExpectedIssuer.",
+                                            "pattern": "^https://[^/?#]+(/[^?#]*[^/?#])?$"
+                                        },
+                                        "revocationEndpoint": {
+                                            "type": "string",
+                                            "description": "RevocationEndpoint is the authorization server's RFC 7009 token\nrevocation endpoint. When the person disconnects a subject-scoped grant\n(core_auth_logout), muster revokes its refresh and access tokens there\nbefore dropping its copy, so the provider stops honouring them and the\nnext sign-in asks for consent again. Default: the revocation_endpoint\nof the authorization server's metadata; set it for one whose metadata\nnames none or is pinned through AuthorizationEndpoint and TokenEndpoint\n(GitLab: https://gitlab.example.com/oauth/revoke). Without either, the\ngrant stays valid at the provider until it expires.",
+                                            "pattern": "^https://[^/?#]+(/[^?#]*[^/?#])?$"
+                                        },
+                                        "scopes": {
+                                            "type": "string",
+                                            "description": "Scopes is the OAuth scope parameter value (RFC 6749 §3.3 wire format:\nspace-separated scope tokens). Matches existing TokenExchangeConfig.Scopes."
+                                        },
+                                        "tokenEndpoint": {
+                                            "type": "string",
+                                            "description": "TokenEndpoint is the authorization server's token endpoint (GitHub:\nhttps://github.com/login/oauth/access_token). See AuthorizationEndpoint.",
+                                            "pattern": "^https://[^/?#]+(/[^?#]*[^/?#])?$"
+                                        }
+                                    }
+                                }
+                            ]
+                        },
+                        "forwardIdentity": {
+                            "type": "boolean",
+                            "description": "ForwardIdentity sends the session's upstream ID token -- the token ForwardToken would put in Authorization -- in the X-Muster-Id-Token header on every request to this server, next to the grant of its pinned authorization server, which Authorization keeps carrying unchanged. It is for a server that acts for the person on two systems: one through the pinned grant (a GitHub App user token, say) and one through calls back with the person's own identity (their Kubernetes access). The token is read on every request, so a refreshed one is sent once the session holds it; a session without an upstream ID token sends no header, and a server without this field never receives it.",
+                            "default": false
+                        },
+                        "forwardToken": {
+                            "type": "boolean",
+                            "description": "ForwardToken enables ID token forwarding for SSO. When true, muster forwards the session's upstream dex ID token (or, for sessions established by a trusted-issuer bearer, that IdP-issued bearer) to this server byte-identical, instead of triggering a separate OAuth flow. Every forwarded token is issued by the IdP (dex); muster is not an identity provider, never signs tokens, and no backend is ever configured to trust a muster JWKS. The downstream server must trust the IdP's issuer/JWKS (e.g. muster's client ID in its TrustedAudiences for forwarded dex ID tokens). Not rendered while authorizationServer or tokenExchange.enabled is set.",
+                            "default": true
+                        },
+                        "grantScope": {
+                            "description": "GrantScope decides whom the grant of this server's OAuth sign-in belongs to, whichever authorization server the server uses: the one muster discovers through the server's RFC 9728 Protected Resource Metadata, or the one pinned in AuthorizationServer. `session` (the default) binds the grant to the login session that completed the browser flow. `subject` files it under the person as well, so every later session of the same person -- another client, an agent conversation, a session after a muster restart -- connects with it without a new consent, until the person signs out of the server (`core_auth_logout`). The semantics are those of AuthorizationServer.GrantScope, which a pinned server may set instead; set both only to the same value. Empty means unset.",
+                            "default": "",
+                            "anyOf": [
+                                {
+                                    "const": ""
+                                },
+                                {
+                                    "type": "string",
+                                    "enum": [
+                                        "session",
+                                        "subject"
+                                    ]
+                                }
+                            ]
+                        },
+                        "principalAudience": {
+                            "description": "PrincipalAudience is this server's client ID at muster's Dex. Set, the server serves the organization principal of its namespace (muster's aggregator.oauth.server.organizationPrincipals) and no one else: muster reaches it only for calls made as that principal, on the principal's own connection, and refuses every other caller, a person included, without connecting. Empty means unset.",
+                            "default": "",
+                            "anyOf": [
+                                {
+                                    "const": ""
+                                },
+                                {
+                                    "type": "string",
+                                    "maxLength": 256,
+                                    "pattern": "^[a-zA-Z0-9_-]+$"
+                                }
+                            ]
+                        },
+                        "providerApps": {
+                            "type": "array",
+                            "description": "ProviderApps names the provider Apps (muster's aggregator.providerApps) whose grants this server receives. On every request muster attaches the access token of each named App the person granted, in the header X-Muster-Grant-<app>, refreshed ahead of its expiry; an App the person did not grant sends no header. A tool result that names missing Apps ({\"status\": \"grant_required\", \"apps\": [...]} in structuredContent) is answered auth_required with each App's sign-in link. The person's connection is made as the person, so this needs ForwardToken or ForwardIdentity.",
+                            "items": {
+                                "type": "string",
+                                "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+                            },
+                            "default": [],
+                            "maxItems": 32
+                        },
+                        "requiredAudiences": {
+                            "type": "array",
+                            "description": "RequiredAudiences specifies additional audience(s) that the forwarded ID token should contain. When ForwardToken is true, muster will request these audiences from the upstream IdP (e.g., Dex) using cross-client scopes. Empty means global.identity.kubernetes.audiences.",
+                            "items": {
+                                "type": "string"
+                            },
+                            "default": []
+                        },
+                        "sigv4": {
+                            "description": "SigV4 configures AWS Signature Version 4 request signing. Required when Type is \"sigv4\", and rejected otherwise. Empty means unset.",
+                            "default": {},
+                            "anyOf": [
+                                {
+                                    "const": {}
+                                },
+                                {
+                                    "type": "object",
+                                    "required": [
+                                        "region"
+                                    ],
+                                    "properties": {
+                                        "region": {
+                                            "type": "string",
+                                            "description": "Region is the SigV4 signing region. It must match the region in URL,\nbecause the signature's credential scope is checked against the\nendpoint. This is not the region the backend operates in — that is\nMCPServerSpec.Meta."
+                                        },
+                                        "roleArn": {
+                                            "type": "string",
+                                            "description": "RoleARN, when set, is assumed from the pod's base credentials before\nsigning. Leave empty to sign as the pod's own identity."
+                                        },
+                                        "service": {
+                                            "type": "string",
+                                            "description": "Service is the SigV4 signing service name. It defaults to the first\nhostname label of URL, which is how AWS's own clients derive it:\naws-mcp.eu-central-1.api.aws signs as service \"aws-mcp\"."
+                                        }
+                                    }
+                                }
+                            ]
+                        },
+                        "tokenExchange": {
+                            "type": "object",
+                            "description": "TokenExchange enables SSO via RFC 8693 Token Exchange for cross-cluster SSO. When configured, muster exchanges its local token for a token valid on the remote cluster's Identity Provider (e.g., Dex).",
+                            "additionalProperties": false,
+                            "properties": {
+                                "clientCredentialsSecretRef": {
+                                    "type": "object",
+                                    "description": "ClientCredentialsSecretRef references a Kubernetes Secret containing\nclient credentials for authenticating with the remote Dex's token endpoint.\nThis is required when the remote Dex requires client authentication for\ntoken exchange (RFC 8693).\n\nThe secret should contain:\n  - client-id: The OAuth client ID registered on the remote Dex\n  - client-secret: The OAuth client secret for authentication\n\nExample secret:\n\n\tapiVersion: v1\n\tkind: Secret\n\tmetadata:\n\t  name: grizzly-token-exchange-credentials\n\t  namespace: muster\n\ttype: Opaque\n\tstringData:\n\t  client-id: muster-token-exchange\n\t  client-secret: <secret-value>",
+                                    "required": [
+                                        "name"
+                                    ],
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "clientIdKey": {
+                                            "type": "string",
+                                            "description": "ClientIDKey is the key in the secret data that contains the client ID.\nDefaults to \"client-id\" if not specified."
+                                        },
+                                        "clientSecretKey": {
+                                            "type": "string",
+                                            "description": "ClientSecretKey is the key in the secret data that contains the client secret.\nDefaults to \"client-secret\" if not specified."
+                                        },
+                                        "name": {
+                                            "type": "string",
+                                            "description": "Name is the name of the Kubernetes Secret.\nRequired."
+                                        },
+                                        "namespace": {
+                                            "type": "string",
+                                            "description": "Namespace is the Kubernetes namespace where the secret is located.\nIf not specified, defaults to the MCPServer's namespace. An MCPServer\noutside muster's own namespace may name only its own namespace here;\nmuster refuses the server otherwise."
+                                        }
+                                    }
+                                },
+                                "connectorId": {
+                                    "type": "string",
+                                    "description": "ConnectorID is the ID of the OIDC connector on the remote Dex that\ntrusts the local cluster's Dex, sent as Dex's connector_id parameter.\nRequired for a person's exchange. A delegated caller's exchange sends\nnone: it goes to the Dex that issued the delegated token, which verifies\nit with its own keys, so a server only delegated callers reach may leave\nit empty.\nExample: \"cluster-a-dex\"",
+                                    "pattern": "^[a-zA-Z][a-zA-Z0-9_-]*$"
+                                },
+                                "dexTokenEndpoint": {
+                                    "type": "string",
+                                    "description": "DexTokenEndpoint is the URL used to connect to the remote cluster's Dex token endpoint.\nThis may differ from the issuer URL when access goes through a proxy.\nRequired when Enabled is true.\nExample: https://dex.cluster-b.example.com/token (direct)\nExample: https://dex-cluster.proxy.example.com/token (via proxy)",
+                                    "pattern": "^https://[^\\s/$.?#].[^\\s]*$"
+                                },
+                                "enabled": {
+                                    "type": "boolean",
+                                    "description": "Enabled determines whether token exchange should be attempted."
+                                },
+                                "expectedIssuer": {
+                                    "type": "string",
+                                    "description": "ExpectedIssuer is the expected issuer URL in the exchanged token's \"iss\" claim.\nThis should match the remote Dex's configured issuer URL.\nWhen access goes through a proxy, this differs from DexTokenEndpoint.\nIf not specified, the issuer is derived from DexTokenEndpoint (backward compatible).\nExample: https://dex.cluster-b.example.com",
+                                    "pattern": "^https://[^\\s/$.?#].[^\\s]*$"
+                                },
+                                "scopes": {
+                                    "type": "string",
+                                    "description": "Scopes are the scopes to request for the exchanged token."
+                                }
+                            },
+                            "default": {}
+                        }
+                    }
+                },
+                "autoStart": {
+                    "type": "boolean",
+                    "description": "AutoStart determines whether this MCP server should be automatically started when the muster system initializes or when dependencies become available.",
+                    "default": true
+                },
+                "displayName": {
+                    "type": "string",
+                    "description": "The name a UI shows, as the ui.giantswarm.io/display-name annotation.",
+                    "default": ""
+                },
+                "enabled": {
+                    "type": "boolean",
+                    "description": "Render the MCPServer; the cluster must serve muster.giantswarm.io/v1alpha1.",
+                    "default": false
+                },
+                "family": {
+                    "description": "Family declares that this MCP server is an instance of a family of equivalent servers (for example, multiple kubernetes MCP servers pointed at different clusters). When set, the aggregator exposes tools from all servers in the same family under a single name ({musterPrefix}_{family.name}_{toolName}) with a required parameter (named by family.instanceArg) that selects which instance handles the call. The parameter is always required even for single-instance families so skills written against the family name remain stable as instances are added or removed. When unset, the legacy per-server prefixing applies ({musterPrefix}_{toolPrefix-or-name}_{toolName}). Empty means unset.",
+                    "default": {},
+                    "anyOf": [
+                        {
+                            "const": {}
+                        },
+                        {
+                            "type": "object",
+                            "required": [
+                                "instanceArg",
+                                "name"
+                            ],
+                            "properties": {
+                                "instanceArg": {
+                                    "type": "string",
+                                    "description": "InstanceArg names the required parameter callers use to select which\nfamily member handles the tool call (for example \"management_cluster\",\n\"country\", \"model\"). All servers declaring the same family.name must\nagree on InstanceArg; if they diverge, the aggregator falls back to\nper-server prefixing for the entire family and logs a warning.",
+                                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"
+                                },
+                                "name": {
+                                    "type": "string",
+                                    "description": "Name is the family identifier. Servers sharing the same Name expose\ntheir tools as {musterPrefix}_{Name}_{toolName}.",
+                                    "pattern": "^[a-zA-Z][a-zA-Z0-9_-]*$"
+                                }
+                            }
+                        }
+                    ]
+                },
+                "headers": {
+                    "type": "object",
+                    "description": "Headers contains HTTP headers to send with requests to remote MCP servers. This field is only relevant when Type is \"streamable-http\" or \"sse\".",
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "default": {},
+                    "maxProperties": 32
+                },
+                "headersFrom": {
+                    "type": "array",
+                    "description": "HeadersFrom lists HTTP headers whose values muster reads from a Secret in the MCPServer's own namespace, each time it connects to the server. It is the place for a credential such as an Authorization header: the value never enters the MCPServer, muster's service data or the output of a core tool. An entry wins over a Headers entry of the same name. Only relevant when Type is \"streamable-http\" or \"sse\".",
+                    "items": {
+                        "type": "object",
+                        "description": "MCPServerHeaderFrom is an HTTP header whose value muster reads from a\nSecret, in the shape of kagent's RemoteMCPServer headersFrom.",
+                        "required": [
+                            "name",
+                            "valueFrom"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                            "name": {
+                                "type": "string",
+                                "description": "Name is the HTTP header name, for example Authorization.",
+                                "maxLength": 256,
+                                "minLength": 1
+                            },
+                            "valueFrom": {
+                                "type": "object",
+                                "description": "ValueFrom names the Secret key that holds the header's value.",
+                                "required": [
+                                    "key",
+                                    "name",
+                                    "type"
+                                ],
+                                "additionalProperties": false,
+                                "properties": {
+                                    "type": {
+                                        "type": "string",
+                                        "description": "Type is the kind of object that holds the value. Only Secret.",
+                                        "enum": [
+                                            "Secret"
+                                        ]
+                                    },
+                                    "key": {
+                                        "type": "string",
+                                        "description": "Key is the key in the Secret's data that holds the value.",
+                                        "minLength": 1
+                                    },
+                                    "name": {
+                                        "type": "string",
+                                        "description": "Name is the name of the Secret.",
+                                        "minLength": 1
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "default": [],
+                    "maxItems": 32
+                },
+                "labels": {
+                    "type": "object",
+                    "description": "Labels of the MCPServer, after the library's own.",
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "default": {}
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The MCPServer's name, and its muster.giantswarm.io/type label; empty means the chart's name.",
+                    "default": ""
+                },
+                "namespace": {
+                    "type": "string",
+                    "description": "The MCPServer's namespace. Empty uses the release namespace. The URL always points to the Service in the release namespace.",
+                    "default": ""
+                },
+                "progress": {
+                    "type": "object",
+                    "description": "Progress configures how progress the server reports on a tool call affects that call's budget. Unset, progress keeps a tool call going for up to 3600 seconds.",
+                    "additionalProperties": false,
+                    "properties": {
+                        "maxDuration": {
+                            "type": "integer",
+                            "description": "MaxDuration bounds, in seconds, a tool call kept going by progress. On\na tool call, each progress notification from the server restarts\nTimeout, up to MaxDuration; muster sends the server a progressToken on\nevery tool call, whether its caller asked for progress or not. Any other\noperation stays bounded by Timeout. A value equal to Timeout extends\nnothing. Unset, 3600.",
+                            "maximum": 3600,
+                            "minimum": 1
+                        }
+                    },
+                    "default": {}
+                },
+                "requestMeta": {
+                    "type": "object",
+                    "description": "RequestMeta contains entries added to the `params._meta` object of every outbound JSON-RPC request that carries `params`. It carries server-wide configuration to a backend that reads it from the MCP metadata field instead of from tool arguments.",
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "default": {},
+                    "maxProperties": 32
+                },
+                "suspended": {
+                    "type": "boolean",
+                    "description": "Suspended declares the desired lifecycle state of this server's service. When true, the reconciler stops the service (and refuses to start it) until the field is set back to false. This is the CR-driven replacement for the imperative start/stop tools: writing it is authorized and audited by the apiserver like any other spec mutation (issue #1055).",
+                    "default": false
+                },
+                "timeout": {
+                    "type": "integer",
+                    "description": "Timeout bounds every operation on the server in seconds, a tool call included, for every type; for a remote server also the connect and the health probe. See Progress for a tool call that reports progress.",
+                    "default": 0,
+                    "maximum": 300,
+                    "minimum": 0
+                },
+                "toolPrefix": {
+                    "description": "ToolPrefix is an optional prefix that will be prepended to all tool names provided by this MCP server. This helps avoid naming conflicts when multiple servers provide tools with similar names. Empty means unset.",
+                    "default": "",
+                    "anyOf": [
+                        {
+                            "const": ""
+                        },
+                        {
+                            "type": "string",
+                            "pattern": "^[a-zA-Z][a-zA-Z0-9_-]*$"
+                        }
+                    ]
+                }
+            }
+        },
+        "networkPolicy.schema.json": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "description": "The server's networking.k8s.io/v1 NetworkPolicy. helm-mcp-lib fills in every key left out.",
+            "additionalProperties": false,
+            "properties": {
+                "egress": {
+                    "type": "array",
+                    "description": "The egress rules, each a NetworkPolicyEgressRule, written as given after DNS to the cluster's resolvers (kube-system's kube-dns, coredns and k8s-dns-node-cache pods on 53 and 1053), which the library always adds.",
+                    "items": {
+                        "$ref": "#/$defs/networkpolicyegressrule-networking-v1.json"
+                    },
+                    "default": []
+                },
+                "enabled": {
+                    "type": "boolean",
+                    "description": "Render the NetworkPolicy, for a cluster whose network plugin enforces it without Cilium.",
+                    "default": false
+                },
+                "ingress": {
+                    "type": "array",
+                    "description": "The ingress rules, each a NetworkPolicyIngressRule, written as given. A list replaces the default, and an empty list contributes no rules. In the release namespace, the default admits muster and agentgateway on http when the port is shared. With service.mcpPort set, it admits muster on mcp and agentgateway on the ports selected by the enabled library HTTPRoute. It also admits alloy-metrics in kube-system on metrics.",
+                    "items": {
+                        "$ref": "#/$defs/networkpolicyingressrule-networking-v1.json"
+                    },
+                    "default": [
+                        {
+                            "from": [
+                                {
+                                    "podSelector": {
+                                        "matchLabels": {
+                                            "app.kubernetes.io/name": "muster"
+                                        }
+                                    }
+                                },
+                                {
+                                    "podSelector": {
+                                        "matchLabels": {
+                                            "app.kubernetes.io/name": "agentgateway"
+                                        }
+                                    }
+                                }
+                            ],
+                            "ports": [
+                                {
+                                    "port": "http",
+                                    "protocol": "TCP"
+                                }
+                            ]
+                        },
+                        {
+                            "from": [
+                                {
+                                    "namespaceSelector": {
+                                        "matchLabels": {
+                                            "kubernetes.io/metadata.name": "kube-system"
+                                        }
+                                    },
+                                    "podSelector": {
+                                        "matchLabels": {
+                                            "app.kubernetes.io/instance": "alloy-metrics",
+                                            "app.kubernetes.io/name": "alloy"
+                                        }
+                                    }
+                                }
+                            ],
+                            "ports": [
+                                {
+                                    "port": "metrics",
+                                    "protocol": "TCP"
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        "networkpolicyegressrule-networking-v1.json": {
+            "$schema": "http://json-schema.org/schema#",
+            "type": "object",
+            "description": "NetworkPolicyEgressRule describes a particular set of traffic that is allowed out of pods matched by a NetworkPolicySpec's podSelector. The traffic must match both ports and to. This type is beta-level in 1.8",
+            "properties": {
+                "ports": {
+                    "type": [
+                        "array",
+                        "null"
+                    ],
+                    "description": "ports is a list of destination ports for outgoing traffic. Each item in this list is combined using a logical OR. If this field is empty or missing, this rule matches all ports (traffic not restricted by port). If this field is present and contains at least one item, then this rule allows traffic only if the traffic matches at least one port in the list.",
+                    "items": {
+                        "$ref": "#/$defs/_definitions.json/definitions/io.k8s.api.networking.v1.NetworkPolicyPort"
+                    }
+                },
+                "to": {
+                    "type": [
+                        "array",
+                        "null"
+                    ],
+                    "description": "to is a list of destinations for outgoing traffic of pods selected for this rule. Items in this list are combined using a logical OR operation. If this field is empty or missing, this rule matches all destinations (traffic not restricted by destination). If this field is present and contains at least one item, this rule allows traffic only if the traffic matches at least one item in the to list.",
+                    "items": {
+                        "$ref": "#/$defs/_definitions.json/definitions/io.k8s.api.networking.v1.NetworkPolicyPeer"
+                    }
+                }
+            }
+        },
+        "networkpolicyingressrule-networking-v1.json": {
+            "$schema": "http://json-schema.org/schema#",
+            "type": "object",
+            "description": "NetworkPolicyIngressRule describes a particular set of traffic that is allowed to the pods matched by a NetworkPolicySpec's podSelector. The traffic must match both ports and from.",
+            "properties": {
+                "from": {
+                    "type": [
+                        "array",
+                        "null"
+                    ],
+                    "description": "from is a list of sources which should be able to access the pods selected for this rule. Items in this list are combined using a logical OR operation. If this field is empty or missing, this rule matches all sources (traffic not restricted by source). If this field is present and contains at least one item, this rule allows traffic only if the traffic matches at least one item in the from list.",
+                    "items": {
+                        "$ref": "#/$defs/_definitions.json/definitions/io.k8s.api.networking.v1.NetworkPolicyPeer"
+                    }
+                },
+                "ports": {
+                    "type": [
+                        "array",
+                        "null"
+                    ],
+                    "description": "ports is a list of ports which should be made accessible on the pods selected for this rule. Each item in this list is combined using a logical OR. If this field is empty or missing, this rule matches all ports (traffic not restricted by port). If this field is present and contains at least one item, then this rule allows traffic only if the traffic matches at least one port in the list.",
+                    "items": {
+                        "$ref": "#/$defs/_definitions.json/definitions/io.k8s.api.networking.v1.NetworkPolicyPort"
+                    }
+                }
+            }
+        },
+        "oauth.schema.json": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "$defs": {
+                "certificateAuthority": {
+                    "type": "object",
+                    "description": "A CA bundle from a Secret or a ConfigMap the release owns, mounted as mcp-oauth's caFile.",
+                    "additionalProperties": false,
+                    "properties": {
+                        "configMapKeyRef": {
+                            "$ref": "#/$defs/oauth.schema.json/$defs/keyRef"
+                        },
+                        "secretKeyRef": {
+                            "$ref": "#/$defs/oauth.schema.json/$defs/keyRef"
+                        }
+                    },
+                    "maxProperties": 1,
+                    "minProperties": 1
+                },
+                "idPAuthorizationServer": {
+                    "type": "object",
+                    "description": "An IdP Authorization Server; mcp-oauth's IdP Authorization Server object, with certificateAuthority in place of caFile.",
+                    "required": [
+                        "issuer"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                        "allowPrivateIPJWKSHosts": {
+                            "type": "array",
+                            "description": "Hostnames whose JWKS endpoint may resolve to a private address.",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "allowedClaims": {
+                            "type": "object",
+                            "description": "Claim name to exact value or glob pattern an ID-JAG must match.",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        },
+                        "certificateAuthority": {
+                            "$ref": "#/$defs/oauth.schema.json/$defs/certificateAuthority",
+                            "description": "CA bundle for the issuer's metadata and JWKS endpoints."
+                        },
+                        "issuer": {
+                            "type": "string",
+                            "description": "https issuer identifier, no query or fragment."
+                        },
+                        "jwksURI": {
+                            "type": "string",
+                            "description": "https JWKS endpoint. Empty reads jwks_uri from the issuer's metadata."
+                        },
+                        "subjectClaim": {
+                            "type": "string",
+                            "description": "sub (the default) or email, accepted only when email_verified is true.",
+                            "enum": [
+                                "",
+                                "sub",
+                                "email"
+                            ]
+                        }
+                    }
+                },
+                "keyRef": {
+                    "type": "object",
+                    "description": "A key of a Secret or ConfigMap in the release namespace.",
+                    "additionalProperties": false,
+                    "properties": {
+                        "key": {
+                            "type": "string"
+                        },
+                        "name": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "trustedIssuer": {
+                    "type": "object",
+                    "description": "An issuer whose JWTs are accepted; mcp-oauth's trusted issuer object, with certificateAuthority in place of caFile.",
+                    "required": [
+                        "issuer",
+                        "jwksURI",
+                        "audiences"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                        "acceptedTypHeaders": {
+                            "type": "array",
+                            "description": "JWT typ values; mcp-oauth's default is at+jwt (RFC 9068).",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "allowPrivateIPJWKSHosts": {
+                            "type": "array",
+                            "description": "Hostnames whose JWKS endpoint may resolve to a private address.",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "allowedClaims": {
+                            "type": "object",
+                            "description": "Claim name to exact value or glob pattern.",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        },
+                        "audiences": {
+                            "type": "array",
+                            "description": "Accepted aud values.",
+                            "items": {
+                                "type": "string"
+                            },
+                            "minItems": 1
+                        },
+                        "certificateAuthority": {
+                            "$ref": "#/$defs/oauth.schema.json/$defs/certificateAuthority",
+                            "description": "CA bundle for the JWKS endpoint, from a Secret or a ConfigMap the release owns."
+                        },
+                        "issuer": {
+                            "type": "string",
+                            "description": "https issuer identifier, no query or fragment."
+                        },
+                        "jwksURI": {
+                            "type": "string",
+                            "description": "https JWKS endpoint."
+                        },
+                        "openIDProvider": {
+                            "type": "boolean",
+                            "description": "Accept this issuer's ID tokens as bearer tokens and expose them to the server as the person's ID token, for forwarding (mcp-oauth TrustedIssuer.OpenIDProvider). Needs requireResourceAccessTokens false and acceptedTypHeaders without at+jwt. MCP forbids both accepting a token not issued for the resource and passing it on; mcp-oauth 2.0 removes this."
+                        },
+                        "subjectClaim": {
+                            "type": "string",
+                            "description": "sub (the default) or email, accepted only when email_verified is true.",
+                            "enum": [
+                                "",
+                                "sub",
+                                "email"
+                            ]
+                        }
+                    }
+                }
+            },
+            "type": "object",
+            "title": "oauth",
+            "description": "mcp-oauth settings of an MCP server, in the two roles RFC 6749 defines. Rendered into mcp-oauth's OAUTH_* environment variables; secrets are Secret keys mounted as files (OAUTH_*_FILE).",
+            "additionalProperties": false,
+            "properties": {
+                "authorizationServer": {
+                    "type": "object",
+                    "description": "This server's own authorization server: people sign in through its OpenID Provider and MCP clients get tokens from this server.",
+                    "additionalProperties": false,
+                    "properties": {
+                        "accessTokenFormat": {
+                            "type": "string",
+                            "description": "Format of the access tokens this server issues (OAUTH_ACCESS_TOKEN_FORMAT): opaque, or jwt for RFC 9068 JWT access tokens, signed with a key derived from the encryption key. mcp-oauth requires jwt with idPAuthorizationServers.",
+                            "enum": [
+                                "opaque",
+                                "jwt"
+                            ],
+                            "default": "opaque"
+                        },
+                        "clientIDMetadataDocuments": {
+                            "type": "object",
+                            "description": "Client ID Metadata Documents (MCP).",
+                            "additionalProperties": false,
+                            "properties": {
+                                "enabled": {
+                                    "type": "boolean",
+                                    "description": "Accept URL client IDs (OAUTH_ENABLE_CLIENT_ID_METADATA_DOCUMENTS).",
+                                    "default": true
+                                },
+                                "preRegistered": {
+                                    "type": "array",
+                                    "description": "Pre-registered Client Identifier URLs (OAUTH_PRE_REGISTERED_CLIENT_ID_METADATA_DOCUMENTS, draft-ietf-oauth-client-id-metadata-document section 9.2): each a Client ID Metadata Document that mcp-oauth uses as written and never fetches. Requires enabled.",
+                                    "items": {
+                                        "type": "object",
+                                        "required": [
+                                            "client_id"
+                                        ],
+                                        "additionalProperties": true,
+                                        "properties": {
+                                            "client_id": {
+                                                "type": "string",
+                                                "minLength": 1
+                                            }
+                                        }
+                                    },
+                                    "default": []
+                                }
+                            }
+                        },
+                        "dynamicClientRegistration": {
+                            "type": "object",
+                            "description": "RFC 7591 Dynamic Client Registration.",
+                            "additionalProperties": false,
+                            "properties": {
+                                "enabled": {
+                                    "type": "boolean",
+                                    "description": "Serve /oauth/register (OAUTH_ENABLE_DYNAMIC_CLIENT_REGISTRATION).",
+                                    "default": false
+                                },
+                                "initialAccessToken": {
+                                    "type": "object",
+                                    "description": "The RFC 7591 initial access token a registration must present.",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "secretKeyRef": {
+                                            "$ref": "#/$defs/oauth.schema.json/$defs/keyRef",
+                                            "description": "Secret key with the token (OAUTH_INITIAL_ACCESS_TOKEN_FILE). Empty name sets none.",
+                                            "default": {
+                                                "key": "token",
+                                                "name": ""
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        "enabled": {
+                            "type": "boolean",
+                            "description": "Run the authorization server. Off makes the server a resource server only (OAUTH_ENABLE_AUTHORIZATION_SERVER=false).",
+                            "default": true
+                        },
+                        "endpoints": {
+                            "type": "object",
+                            "description": "Optional endpoints; revocation (RFC 7009) is always served.",
+                            "additionalProperties": false,
+                            "properties": {
+                                "clientConfiguration": {
+                                    "type": "boolean",
+                                    "description": "RFC 7592 client configuration endpoint (OAUTH_ENABLE_CLIENT_CONFIGURATION_ENDPOINT); needs dynamicClientRegistration.enabled.",
+                                    "default": false
+                                },
+                                "introspection": {
+                                    "type": "boolean",
+                                    "description": "RFC 7662 token introspection (OAUTH_ENABLE_INTROSPECTION_ENDPOINT).",
+                                    "default": false
+                                },
+                                "userinfo": {
+                                    "type": "boolean",
+                                    "description": "OpenID Connect Core 5.3 UserInfo endpoint (OAUTH_ENABLE_USERINFO_ENDPOINT).",
+                                    "default": false
+                                }
+                            }
+                        },
+                        "idPAuthorizationServers": {
+                            "type": "array",
+                            "description": "IdP Authorization Servers whose ID-JAGs this server, as their Resource Authorization Server, exchanges for its access tokens (OAUTH_IDP_AUTHORIZATION_SERVERS, draft-ietf-oauth-identity-assertion-authz-grant section 4.4.1), set only by installation administrators. Requires accessTokenFormat jwt. Their bearer tokens are accepted only when the issuer is also in resourceServer.trustedIssuers.",
+                            "items": {
+                                "$ref": "#/$defs/oauth.schema.json/$defs/idPAuthorizationServer"
+                            },
+                            "default": []
+                        },
+                        "issuer": {
+                            "type": "string",
+                            "description": "This server's issuer identifier (OAUTH_ISSUER, RFC 8414) and the base of its endpoints; https, or http on loopback. Empty uses https://<fullname>.<global.domain>.",
+                            "default": ""
+                        },
+                        "openIDProvider": {
+                            "type": "object",
+                            "description": "The OpenID Provider people sign in with.",
+                            "additionalProperties": false,
+                            "properties": {
+                                "type": {
+                                    "type": "string",
+                                    "description": "dex or google (OAUTH_PROVIDER). Empty uses global.identity.type, else dex.",
+                                    "enum": [
+                                        "",
+                                        "dex",
+                                        "google"
+                                    ],
+                                    "default": ""
+                                },
+                                "certificateAuthority": {
+                                    "type": "object",
+                                    "description": "CA bundle of a Dex that serves a private certificate (OAUTH_DEX_CA_FILE), added to system trust.",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "secretKeyRef": {
+                                            "$ref": "#/$defs/oauth.schema.json/$defs/keyRef",
+                                            "description": "Secret key with the PEM bundle. Empty name uses global.identity.ca.",
+                                            "default": {
+                                                "key": "ca.crt",
+                                                "name": ""
+                                            }
+                                        }
+                                    }
+                                },
+                                "client": {
+                                    "type": "object",
+                                    "description": "This server's OAuth client at the OpenID Provider.",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "id": {
+                                            "type": "string",
+                                            "description": "Client ID (OAUTH_DEX_CLIENT_ID, OAUTH_GOOGLE_CLIENT_ID). Empty uses global.identity.clientId for dex.",
+                                            "default": ""
+                                        },
+                                        "secretKeyRef": {
+                                            "$ref": "#/$defs/oauth.schema.json/$defs/keyRef",
+                                            "description": "Secret key with the client secret (OAUTH_DEX_CLIENT_SECRET_FILE, OAUTH_GOOGLE_CLIENT_SECRET_FILE). Empty name uses global.identity.existingSecret with the key <type>-client-secret.",
+                                            "default": {
+                                                "key": "client-secret",
+                                                "name": ""
+                                            }
+                                        }
+                                    }
+                                },
+                                "connectorID": {
+                                    "type": "string",
+                                    "description": "Dex connector that skips Dex's connector choice (OAUTH_DEX_CONNECTOR_ID), for example github.",
+                                    "default": ""
+                                },
+                                "issuer": {
+                                    "type": "string",
+                                    "description": "The OpenID Provider's issuer (OAUTH_DEX_ISSUER_URL). Empty uses global.identity.issuerUrl for dex and https://accounts.google.com for google.",
+                                    "default": ""
+                                },
+                                "scopes": {
+                                    "type": "array",
+                                    "description": "Scopes requested from Dex (OAUTH_DEX_SCOPES); a list must contain openid. Empty uses mcp-oauth's default.",
+                                    "items": {
+                                        "type": "string"
+                                    },
+                                    "default": []
+                                }
+                            }
+                        },
+                        "preRegisteredClients": {
+                            "type": "array",
+                            "description": "Confidential clients registered out of band (OAUTH_PRE_REGISTERED_CLIENTS, MCP pre-registration): each the RFC 7591 metadata of a private_key_jwt client with its public keys inline.",
+                            "items": {
+                                "type": "object",
+                                "required": [
+                                    "client_id"
+                                ],
+                                "additionalProperties": true,
+                                "properties": {
+                                    "client_id": {
+                                        "type": "string",
+                                        "minLength": 1
+                                    }
+                                }
+                            },
+                            "default": []
+                        },
+                        "storage": {
+                            "type": "object",
+                            "description": "Where sessions and tokens are stored.",
+                            "additionalProperties": false,
+                            "properties": {
+                                "type": {
+                                    "type": "string",
+                                    "description": "memory or valkey (OAUTH_STORAGE_BACKEND). memory is per pod and lost on restart, so it needs one replica.",
+                                    "enum": [
+                                        "memory",
+                                        "valkey"
+                                    ],
+                                    "default": "memory"
+                                },
+                                "valkey": {
+                                    "type": "object",
+                                    "description": "The Valkey server, with type valkey.",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "address": {
+                                            "type": "string",
+                                            "description": "host:port (OAUTH_VALKEY_ADDR); required with type valkey.",
+                                            "default": ""
+                                        },
+                                        "keyPrefix": {
+                                            "type": "string",
+                                            "description": "Literal prefix for mcp-oauth storage keys (OAUTH_VALKEY_KEY_PREFIX). Empty omits the variable. mcp-oauth defaults to mcp:.",
+                                            "default": "",
+                                            "pattern": "^[^*?\\[\\]\\\\]*$"
+                                        },
+                                        "password": {
+                                            "type": "object",
+                                            "description": "The Valkey password.",
+                                            "additionalProperties": false,
+                                            "properties": {
+                                                "secretKeyRef": {
+                                                    "$ref": "#/$defs/oauth.schema.json/$defs/keyRef",
+                                                    "description": "Secret key with the password (OAUTH_VALKEY_PASSWORD_FILE). Empty name sets none.",
+                                                    "default": {
+                                                        "key": "password",
+                                                        "name": ""
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        "tls": {
+                                            "type": "boolean",
+                                            "description": "Connect with TLS (OAUTH_VALKEY_TLS).",
+                                            "default": true
+                                        },
+                                        "username": {
+                                            "type": "string",
+                                            "description": "Valkey ACL username (OAUTH_VALKEY_USERNAME). Empty omits the variable. mcp-oauth uses Valkey's default user when no username is supplied.",
+                                            "default": ""
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "enabled": {
+                    "type": "boolean",
+                    "description": "Render the OAuth environment, volume and mount. False renders no OAuth configuration; the application controls whether authentication is enabled.",
+                    "default": true
+                },
+                "encryptionKey": {
+                    "type": "object",
+                    "description": "This server's own 32-byte key, base64 or hex (OAUTH_ENCRYPTION_KEY). mcp-oauth encrypts stored tokens with it and derives its other keys from it, among them the key that seals the requestState of URL mode elicitation and the access token signing key. Give each server its own key; changing it invalidates what it sealed or signed.",
+                    "additionalProperties": false,
+                    "properties": {
+                        "secretKeyRef": {
+                            "$ref": "#/$defs/oauth.schema.json/$defs/keyRef",
+                            "description": "Secret key with the key (OAUTH_ENCRYPTION_KEY_FILE). Left empty, the chart generates the key in the Secret <fullname>-oauth-encryption-key, entry encryption-key (helm-mcp-lib.oauth.encryptionKeySecret).",
+                            "default": {
+                                "key": "encryption-key",
+                                "name": ""
+                            }
+                        }
+                    }
+                },
+                "resourceServer": {
+                    "type": "object",
+                    "description": "The protected resource: which tokens are accepted.",
+                    "additionalProperties": false,
+                    "properties": {
+                        "additionalResources": {
+                            "type": "array",
+                            "description": "Further protected resources on the main resource's origin, each by its full URL (OAUTH_ADDITIONAL_RESOURCES, RFC 9728).",
+                            "items": {
+                                "type": "string"
+                            },
+                            "default": []
+                        },
+                        "authorizationServers": {
+                            "type": "array",
+                            "description": "Issuer identifiers the main resource's metadata advertises (OAUTH_AUTHORIZATION_SERVERS, RFC 9728 authorization_servers): this server's issuer or a trusted issuer. Empty advertises this server's issuer; required with authorizationServer.enabled false.",
+                            "items": {
+                                "type": "string"
+                            },
+                            "default": []
+                        },
+                        "requireResourceAccessTokens": {
+                            "type": "boolean",
+                            "description": "Require access tokens issued for this protected resource (OAUTH_REQUIRE_RESOURCE_ACCESS_TOKENS, MCP authorization, RFC 8707). False accepts a token of trustedIssuers whose audiences do not name the resource, such as an ID token through an openIDProvider entry, and is refused without trustedIssuers; that does not meet MCP's resource audience binding.",
+                            "default": true
+                        },
+                        "resource": {
+                            "type": "string",
+                            "description": "The main protected resource, by its full URL (OAUTH_RESOURCE, RFC 8707), normally the MCP endpoint URL. Empty uses the issuer.",
+                            "default": ""
+                        },
+                        "trustedIssuers": {
+                            "type": "array",
+                            "description": "The issuers whose JWTs are accepted as bearer tokens (OAUTH_TRUSTED_ISSUERS): trust anchors, set only by installation administrators. Nothing is trusted that is not listed here. With requireResourceAccessTokens true, an accepted token's audiences must also name the protected resource.",
+                            "items": {
+                                "$ref": "#/$defs/oauth.schema.json/$defs/trustedIssuer"
+                            },
+                            "default": []
+                        }
+                    }
+                }
+            }
+        },
+        "otel.schema.json": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "description": "The OpenTelemetry SDK's trace export, as the standard OTEL_* variables mcp-toolkit's telemetry module reads. helm-mcp-lib fills in every key left out.",
+            "additionalProperties": false,
+            "properties": {
+                "endpoint": {
+                    "type": "string",
+                    "description": "The OTLP endpoint traces are exported to (OTEL_EXPORTER_OTLP_ENDPOINT), e.g. http://otlp-gateway.kube-system.svc:4317. Empty exports nothing, and no other OTEL_* variable but the metrics exporter is rendered; the W3C propagator still carries an inbound traceparent.",
+                    "default": "",
+                    "pattern": "^(https?://[^/?#]+.*)?$"
+                },
+                "headers": {
+                    "type": "string",
+                    "description": "Headers sent with every export (OTEL_EXPORTER_OTLP_HEADERS), key=value pairs separated by commas, e.g. X-Scope-OrgID=giantswarm for a multi-tenant collector. Rendered as a plain value: not for credentials.",
+                    "default": "",
+                    "pattern": "^([^=,]+=[^,]*(,[^=,]+=[^,]*)*)?$"
+                },
+                "protocol": {
+                    "type": "string",
+                    "description": "The OTLP protocol (OTEL_EXPORTER_OTLP_PROTOCOL).",
+                    "enum": [
+                        "grpc",
+                        "http/protobuf"
+                    ],
+                    "default": "grpc"
+                },
+                "resourceAttributes": {
+                    "type": "string",
+                    "description": "Resource attributes appended to k8s.namespace.name, k8s.pod.name and k8s.node.name in OTEL_RESOURCE_ATTRIBUTES, key=value pairs separated by commas, e.g. deployment.environment.name=production.",
+                    "default": "",
+                    "pattern": "^([^=,]+=[^,]*(,[^=,]+=[^,]*)*)?$"
+                },
+                "sampler": {
+                    "type": "string",
+                    "description": "The trace sampler (OTEL_TRACES_SAMPLER). The parent-based samplers follow the caller's sampling decision.",
+                    "enum": [
+                        "always_on",
+                        "always_off",
+                        "traceidratio",
+                        "parentbased_always_on",
+                        "parentbased_always_off",
+                        "parentbased_traceidratio"
+                    ],
+                    "default": "parentbased_traceidratio"
+                },
+                "samplerArg": {
+                    "type": "string",
+                    "description": "The sampler's argument (OTEL_TRACES_SAMPLER_ARG): for the trace ID ratio samplers, the ratio of root traces sampled, from 0 to 1.",
+                    "default": "0.1",
+                    "pattern": "^(0(\\.[0-9]+)?|1(\\.0+)?)?$"
+                }
+            }
+        },
+        "service.schema.json": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "description": "The server's Service. helm-mcp-lib fills in every key left out.",
+            "additionalProperties": false,
+            "properties": {
+                "type": {
+                    "type": "string",
+                    "description": "The Service type.",
+                    "enum": [
+                        "ClusterIP",
+                        "NodePort",
+                        "LoadBalancer"
+                    ],
+                    "default": "ClusterIP"
+                },
+                "extraPorts": {
+                    "type": "array",
+                    "description": "More Service ports after the library's http, mcp and metrics ports, each a Kubernetes ServicePort.",
+                    "items": {
+                        "type": "object",
+                        "required": [
+                            "name",
+                            "port"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                            "appProtocol": {
+                                "type": "string"
+                            },
+                            "name": {
+                                "type": "string"
+                            },
+                            "nodePort": {
+                                "type": "integer",
+                                "maximum": 65535,
+                                "minimum": 1
+                            },
+                            "port": {
+                                "type": "integer",
+                                "maximum": 65535,
+                                "minimum": 1
+                            },
+                            "protocol": {
+                                "type": "string",
+                                "enum": [
+                                    "TCP",
+                                    "UDP",
+                                    "SCTP"
+                                ]
+                            },
+                            "targetPort": {
+                                "description": "A container port number or name.",
+                                "oneOf": [
+                                    {
+                                        "type": "integer",
+                                        "maximum": 65535,
+                                        "minimum": 1
+                                    },
+                                    {
+                                        "type": "string"
+                                    }
+                                ]
+                            }
+                        }
+                    },
+                    "default": []
+                },
+                "mcpPort": {
+                    "type": "integer",
+                    "description": "Optional dedicated MCP port for the Service and server container, both named mcp. When omitted, MCP is served on the http port.",
+                    "maximum": 65535,
+                    "minimum": 1
+                },
+                "port": {
+                    "type": "integer",
+                    "description": "The Service and server container port named http. This is the MCP endpoint unless service.mcpPort is set.",
+                    "default": 8080,
+                    "maximum": 65535,
+                    "minimum": 1
+                }
+            }
+        }
+    },
     "type": "object",
     "additionalProperties": false,
     "properties": {
@@ -83,6 +1669,23 @@
         "gcpProject": {
             "type": "string"
         },
+        "github": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "oauth": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "client": {
+                            "$ref": "#/$defs/githubOAuth.schema.json/properties/client",
+                            "type": "object",
+                            "unevaluatedProperties": false
+                        }
+                    }
+                }
+            }
+        },
         "githubOAuth": {
             "type": "object",
             "additionalProperties": false,
@@ -162,59 +1765,9 @@
             "additionalProperties": true
         },
         "httpRoute": {
+            "$ref": "#/$defs/httpRoute.schema.json",
             "type": "object",
-            "additionalProperties": false,
-            "properties": {
-                "annotations": {
-                    "type": "object",
-                    "description": "Annotations on the HTTPRoute.",
-                    "additionalProperties": true
-                },
-                "enabled": {
-                    "type": "boolean",
-                    "description": "Expose the service through a Gateway API HTTPRoute."
-                },
-                "hostnames": {
-                    "type": "array",
-                    "description": "Hostnames matched by the route.",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "labels": {
-                    "type": "object",
-                    "description": "Labels on the HTTPRoute.",
-                    "additionalProperties": true
-                },
-                "parentRefs": {
-                    "type": "array",
-                    "description": "parentRefs of the HTTPRoute (required when enabled).",
-                    "items": {
-                        "type": "object",
-                        "additionalProperties": false,
-                        "properties": {
-                            "group": {
-                                "type": "string"
-                            },
-                            "kind": {
-                                "type": "string"
-                            },
-                            "name": {
-                                "type": "string"
-                            },
-                            "namespace": {
-                                "type": "string"
-                            },
-                            "port": {
-                                "type": "integer"
-                            },
-                            "sectionName": {
-                                "type": "string"
-                            }
-                        }
-                    }
-                }
-            }
+            "unevaluatedProperties": false
         },
         "image": {
             "type": "object",
@@ -287,209 +1840,18 @@
             "type": "string"
         },
         "mcp": {
+            "$ref": "#/$defs/mcp.schema.json",
             "type": "object",
-            "additionalProperties": false,
-            "properties": {
-                "allowedHosts": {
-                    "type": "array",
-                    "description": "Host header values the MCP endpoint accepts besides loopback (`MCP_ALLOWED_HOSTS`): the public host name, when a proxy in the same pod forwards to a loopback listener and keeps the original `Host`. With any listed, every request's `Host` must be one of them.",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "allowedOrigins": {
-                    "type": "array",
-                    "description": "Browser origins (`scheme://host[:port]`) the MCP endpoint serves besides its own (`MCP_ALLOWED_ORIGINS`), for a web application on another origin that calls it directly. Cross-origin browser requests are refused otherwise.",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "path": {
-                    "type": "string",
-                    "description": "MCP endpoint path."
-                }
-            }
+            "unevaluatedProperties": false
         },
         "muster": {
             "type": "object",
             "additionalProperties": false,
             "properties": {
                 "mcpServer": {
+                    "$ref": "#/$defs/musterMCPServer.schema.json",
                     "type": "object",
-                    "additionalProperties": false,
-                    "properties": {
-                        "description": {
-                            "type": "string",
-                            "description": "Human-readable description shown by muster."
-                        },
-                        "approval": {
-                            "type": "object",
-                            "description": "The connector's tool approval (the MCPServer's `spec.approval`). Every tool of this release is listed explicitly (\"Allow all\" preset: a platform management server), so the connector arrives reviewed. `rule` covers tools without their own entry, new ones included. Values: Allow | Ask | Block (Block hides and refuses). Override per tool in installation values; `null` renders none (`{}` does not: Helm merges it into the default) and the connector runs every tool, shown as not reviewed. On a governed platform muster asks an agent caller before every tool not on its safe list, whatever these settings say; on a trusted platform these settings apply. Needs a muster whose MCPServer CRD carries `spec.approval`. Details: https://github.com/giantswarm/agent-platform/blob/main/docs/tool-approval.md",
-                            "additionalProperties": false,
-                            "properties": {
-                                "rule": {
-                                    "type": "string",
-                                    "enum": [
-                                        "Allow",
-                                        "Ask",
-                                        "Block"
-                                    ]
-                                },
-                                "tools": {
-                                    "type": "object",
-                                    "properties": {
-                                        "authorize_workspace": {
-                                            "type": "string",
-                                            "enum": [
-                                                "Allow",
-                                                "Ask",
-                                                "Block"
-                                            ]
-                                        },
-                                        "create_workspace": {
-                                            "type": "string",
-                                            "enum": [
-                                                "Allow",
-                                                "Ask",
-                                                "Block"
-                                            ]
-                                        },
-                                        "delete_workspace": {
-                                            "type": "string",
-                                            "enum": [
-                                                "Allow",
-                                                "Ask",
-                                                "Block"
-                                            ]
-                                        },
-                                        "get_workspace": {
-                                            "type": "string",
-                                            "enum": [
-                                                "Allow",
-                                                "Ask",
-                                                "Block"
-                                            ]
-                                        },
-                                        "list_owners": {
-                                            "type": "string",
-                                            "enum": [
-                                                "Allow",
-                                                "Ask",
-                                                "Block"
-                                            ]
-                                        },
-                                        "list_providers": {
-                                            "type": "string",
-                                            "enum": [
-                                                "Allow",
-                                                "Ask",
-                                                "Block"
-                                            ]
-                                        },
-                                        "list_repositories": {
-                                            "type": "string",
-                                            "enum": [
-                                                "Allow",
-                                                "Ask",
-                                                "Block"
-                                            ]
-                                        },
-                                        "list_workspaces": {
-                                            "type": "string",
-                                            "enum": [
-                                                "Allow",
-                                                "Ask",
-                                                "Block"
-                                            ]
-                                        },
-                                        "preview_workspace": {
-                                            "type": "string",
-                                            "enum": [
-                                                "Allow",
-                                                "Ask",
-                                                "Block"
-                                            ]
-                                        },
-                                        "sync_workspace": {
-                                            "type": "string",
-                                            "enum": [
-                                                "Allow",
-                                                "Ask",
-                                                "Block"
-                                            ]
-                                        },
-                                        "update_workspace": {
-                                            "type": "string",
-                                            "enum": [
-                                                "Allow",
-                                                "Ask",
-                                                "Block"
-                                            ]
-                                        }
-                                    },
-                                    "additionalProperties": {
-                                        "type": "string",
-                                        "enum": [
-                                            "Allow",
-                                            "Ask",
-                                            "Block"
-                                        ]
-                                    },
-                                    "maxProperties": 512
-                                }
-                            }
-                        },
-                        "auth": {
-                            "type": "object",
-                            "description": "How muster authenticates to this server; rendered only with `oauth.enabled`. `forwardToken` makes muster forward the session's Dex id_token byte-identical (the SSO path this chart trusts through its trusted audiences). `requiredAudiences` are extra audiences that token must carry — the Dex cross-client audience the kube-apiserver trusts (`dex-k8s-authenticator` on Giant Swarm clusters; agentlab's is `kubernetes`); muster requests them at login, so users re-login after a change. They are trusted as bearer audiences by construction, since the server's trusted audiences are `oauth.trustedAudiences` plus this list.",
-                            "additionalProperties": false,
-                            "properties": {
-                                "forwardToken": {
-                                    "type": "boolean"
-                                },
-                                "providerApps": {
-                                    "type": "array",
-                                    "description": "The provider instances (`providers` names) whose App muster keeps (muster's `aggregator.providerApps`, each App named after its instance) and this registration receives the grants of: the person grants each App once in muster (`core_auth_login app=<instance>`), and muster attaches the token of every App they granted to every call in `X-Muster-Grant-<instance>`, beside the forwarded Dex ID token (`forwardToken`). They are the person's tokens in `authorize_workspace` and `list_providers`, GitHub and GitLab side by side; a missing one is answered with its App's sign-in link. Needs `oauth.enabled`.",
-                                    "items": {
-                                        "type": "string"
-                                    }
-                                },
-                                "requiredAudiences": {
-                                    "type": "array"
-                                }
-                            }
-                        },
-                        "autoStart": {
-                            "type": "boolean",
-                            "description": "Start the server connection when muster initializes."
-                        },
-                        "displayName": {
-                            "type": "string",
-                            "description": "Name the Dev Portal shows for this server, rendered as the MCPServer's `ui.giantswarm.io/display-name` annotation. Empty renders no annotation."
-                        },
-                        "enabled": {
-                            "type": "boolean",
-                            "description": "Register this server with muster by rendering an `mcpservers.muster.giantswarm.io` CR in the release namespace. Tools then appear as `x_<name>_<tool>`."
-                        },
-                        "labels": {
-                            "type": "object",
-                            "description": "Extra labels on the MCPServer CR.",
-                            "additionalProperties": true
-                        },
-                        "name": {
-                            "type": "string",
-                            "description": "MCPServer CR name (drives the tool prefix)."
-                        },
-                        "timeout": {
-                            "type": [
-                                "integer",
-                                "null"
-                            ],
-                            "description": "How long muster waits for a tool's answer, in seconds (the MCPServer's `spec.timeout`, 1 to 300); unset keeps muster's default, 30 seconds. `authorize_workspace` bounds its access check at 20 seconds by default, within muster's default.",
-                            "maximum": 300,
-                            "minimum": 1
-                        }
-                    }
+                    "unevaluatedProperties": false
                 }
             }
         },
@@ -508,6 +1870,12 @@
                 "allowKubeAPI": {
                     "type": "boolean",
                     "description": "Allow egress to the Kubernetes API server."
+                },
+                "egress": {
+                    "$ref": "#/$defs/networkPolicy.schema.json/properties/egress",
+                    "type": "array",
+                    "description": "Further egress rules, each a NetworkPolicyEgressRule, written as given beside the rules the keys above render.",
+                    "default": []
                 },
                 "egressCIDRs": {
                     "type": "array",
@@ -538,6 +1906,12 @@
                             }
                         }
                     }
+                },
+                "ingress": {
+                    "$ref": "#/$defs/networkPolicy.schema.json/properties/ingress",
+                    "type": "array",
+                    "description": "Further ingress rules, each a NetworkPolicyIngressRule, written as given beside the rules the keys above render. The library's default rules are not used.",
+                    "default": []
                 },
                 "ingressNamespaces": {
                     "type": "array",
@@ -588,6 +1962,11 @@
                     "type": "object",
                     "additionalProperties": false,
                     "properties": {
+                        "accessTokenFormat": {
+                            "$ref": "#/$defs/oauth.schema.json/properties/authorizationServer/properties/accessTokenFormat",
+                            "type": "string",
+                            "description": "Format of the access tokens this server issues (`OAUTH_ACCESS_TOKEN_FORMAT`): `opaque`, or `jwt`."
+                        },
                         "clientIDMetadataDocuments": {
                             "type": "object",
                             "additionalProperties": false,
@@ -595,6 +1974,11 @@
                                 "enabled": {
                                     "type": "boolean",
                                     "description": "Accept URL client IDs (client ID metadata documents) (`OAUTH_ENABLE_CLIENT_ID_METADATA_DOCUMENTS`)."
+                                },
+                                "preRegistered": {
+                                    "$ref": "#/$defs/oauth.schema.json/properties/authorizationServer/properties/clientIDMetadataDocuments/properties/preRegistered",
+                                    "type": "array",
+                                    "description": "Pre-registered Client Identifier URLs (`OAUTH_PRE_REGISTERED_CLIENT_ID_METADATA_DOCUMENTS`)."
                                 }
                             }
                         },
@@ -631,14 +2015,41 @@
                             "type": "boolean",
                             "description": "Run the authorization server. Off makes workspace-manager a resource server only (`OAUTH_ENABLE_AUTHORIZATION_SERVER=false`): every token comes from `resourceServer.trustedIssuers`, and no Dex client or secret is needed."
                         },
+                        "endpoints": {
+                            "type": "object",
+                            "description": "Optional endpoints beside the always served revocation endpoint.",
+                            "additionalProperties": false,
+                            "properties": {
+                                "clientConfiguration": {
+                                    "type": "boolean"
+                                },
+                                "introspection": {
+                                    "type": "boolean"
+                                },
+                                "userinfo": {
+                                    "type": "boolean"
+                                }
+                            }
+                        },
+                        "idPAuthorizationServers": {
+                            "$ref": "#/$defs/oauth.schema.json/properties/authorizationServer/properties/idPAuthorizationServers",
+                            "type": "array",
+                            "description": "IdP Authorization Servers whose ID-JAGs this server exchanges for its access tokens (`OAUTH_IDP_AUTHORIZATION_SERVERS`)."
+                        },
                         "issuer": {
                             "type": "string",
                             "description": "Public base URL of this server, the issuer of its tokens, metadata and workspace grants (`OAUTH_ISSUER`; https, or http on loopback). Empty uses the deprecated `oauth.baseURL`, else `https://<fullname>.<global.domain>`."
                         },
                         "openIDProvider": {
+                            "$ref": "#/$defs/oauth.schema.json/properties/authorizationServer/properties/openIDProvider",
                             "type": "object",
-                            "description": "OpenID Provider configuration from helm-mcp-lib. An empty map uses the compatibility settings below.",
-                            "additionalProperties": true
+                            "description": "The OpenID Provider people sign in with, in helm-mcp-lib's layout (`type`, `issuer`, `client`, `scopes`, `connectorID`, `certificateAuthority`). Set, it replaces `upstream` and the deprecated `dex` keys and has the library render the OAuth settings. An empty map uses `upstream`.",
+                            "unevaluatedProperties": false
+                        },
+                        "preRegisteredClients": {
+                            "$ref": "#/$defs/oauth.schema.json/properties/authorizationServer/properties/preRegisteredClients",
+                            "type": "array",
+                            "description": "Confidential clients registered out of band (`OAUTH_PRE_REGISTERED_CLIENTS`)."
                         },
                         "storage": {
                             "type": "object",
@@ -692,6 +2103,7 @@
                         },
                         "upstream": {
                             "type": "object",
+                            "description": "Deprecated: use `openIDProvider`; it wins when both are set.",
                             "additionalProperties": false,
                             "properties": {
                                 "type": {
@@ -822,6 +2234,13 @@
                     "type": "object",
                     "additionalProperties": false,
                     "properties": {
+                        "additionalResources": {
+                            "type": "array",
+                            "description": "Further protected resources on the main resource's origin, each by its full URL (`OAUTH_ADDITIONAL_RESOURCES`).",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
                         "authorizationServers": {
                             "type": "array",
                             "description": "Issuer identifiers the resource metadata advertises (`OAUTH_AUTHORIZATION_SERVERS`, RFC 9728 `authorization_servers`): this server's issuer or a trusted issuer. Empty advertises this server's issuer; required with `authorizationServer.enabled` false, since MCP clients find the authorization server here.",
@@ -965,57 +2384,14 @@
             "additionalProperties": false,
             "properties": {
                 "metrics": {
+                    "$ref": "#/$defs/metrics.schema.json",
                     "type": "object",
-                    "additionalProperties": false,
-                    "properties": {
-                        "enabled": {
-                            "type": "boolean",
-                            "description": "Serve Prometheus metrics on `GET /metrics` of the `metrics` port: `mcp_server_operation_duration_seconds` per tool and `http_server_request_duration_seconds` for the MCP endpoint. Off, `OTEL_METRICS_EXPORTER=none`: nothing is served."
-                        },
-                        "port": {
-                            "type": "integer",
-                            "description": "Port of the metrics listener, apart from the MCP port so the OAuth guard never covers it."
-                        },
-                        "serviceMonitor": {
-                            "type": "object",
-                            "description": "ServiceMonitor settings from helm-mcp-lib. Explicit fields override the deprecated top-level settings.",
-                            "additionalProperties": true
-                        }
-                    }
+                    "unevaluatedProperties": false
                 },
                 "otel": {
+                    "$ref": "#/$defs/otel.schema.json",
                     "type": "object",
-                    "additionalProperties": false,
-                    "properties": {
-                        "endpoint": {
-                            "type": "string",
-                            "description": "OTLP collector URL for traces, e.g. `http://otlp-gateway.kube-system.svc:4317` (gRPC) or `https://tempo.example.com:4318` (with protocol `http/protobuf`). Empty exports nothing; inbound `traceparent` headers still propagate. With `networkPolicy.enabled` the policy opens egress to it: the Service's namespace for an in-cluster host, every address otherwise."
-                        },
-                        "headers": {
-                            "type": "string",
-                            "description": "OTLP headers (`OTEL_EXPORTER_OTLP_HEADERS`), e.g. `X-Scope-OrgID=giantswarm` for a multi-tenant collector."
-                        },
-                        "protocol": {
-                            "type": "string",
-                            "description": "OTLP protocol: `grpc` or `http/protobuf`.",
-                            "enum": [
-                                "grpc",
-                                "http/protobuf"
-                            ]
-                        },
-                        "resourceAttributes": {
-                            "type": "string",
-                            "description": "Resource attributes appended to the downward-API `k8s.pod.name`, `k8s.namespace.name` and `k8s.node.name`."
-                        },
-                        "sampler": {
-                            "type": "string",
-                            "description": "`OTEL_TRACES_SAMPLER`. The parent-based default follows the caller's sampling decision and samples `samplerArg` of the traces that start here."
-                        },
-                        "samplerArg": {
-                            "type": "string",
-                            "description": "`OTEL_TRACES_SAMPLER_ARG`."
-                        }
-                    }
+                    "unevaluatedProperties": false
                 }
             }
         },
@@ -1251,18 +2627,9 @@
             }
         },
         "service": {
+            "$ref": "#/$defs/service.schema.json",
             "type": "object",
-            "additionalProperties": false,
-            "properties": {
-                "type": {
-                    "type": "string",
-                    "description": "Service type."
-                },
-                "port": {
-                    "type": "integer",
-                    "description": "Service port (the container listens on 8080)."
-                }
-            }
+            "unevaluatedProperties": false
         },
         "serviceAccount": {
             "type": "object",

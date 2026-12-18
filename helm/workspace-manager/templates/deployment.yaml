@@ -1,4 +1,4 @@
-{{- $github := .Values.githubOAuth -}}
+{{- $github := (include "workspace-manager.githubOAuth.direct" . | fromJson) -}}
 {{- $githubEnabled := or $github.provider $github.clientID $github.clientSecretRef.name -}}
 {{- if and $githubEnabled (not (and .Values.oauth.enabled .Values.oauth.authorizationServer.enabled)) -}}
 {{- fail "githubOAuth requires oauth.enabled and oauth.authorizationServer.enabled" -}}
