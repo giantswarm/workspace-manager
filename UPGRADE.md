@@ -7,6 +7,21 @@ A section is headed with the version that ships it (`## 0.17.0 — <title>`).
 A pull request that adds notes heads them `## Next — <title>`; the release
 renames each `Next` to its version.
 
+## Next — the OAuth storage moves to `oauth.storage`
+
+The OAuth state store is helm-mcp-lib's `oauth.storage`: it holds the people's
+GitHub grants (`github.oauth`) as well as the authorization server's state.
+The old key is refused by the schema; move it before upgrading.
+
+| Old | New |
+|---|---|
+| `oauth.authorizationServer.storage` | `oauth.storage` |
+
+- **GitHub grants need Valkey to last.** With `github.oauth.client.id` set,
+  `oauth.storage.type: memory` loses every grant on restart, and people
+  authorize the GitHub App again. Set `type: valkey` with its own `username`,
+  `keyPrefix` and `password.secretKeyRef`; more than one replica requires it.
+
 ## 0.17.18 — two replicas with a PodDisruptionBudget
 
 - **Two replicas.** `replicaCount` defaults to 2 (was 1), spread across nodes
