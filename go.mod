@@ -5,8 +5,8 @@ go 1.27.0
 require (
 	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20261204210525-474a40234d2e.2
 	github.com/giantswarm/gitops-commit v0.24.0
-	github.com/giantswarm/mcp-oauth v1.40.2
-	github.com/giantswarm/mcp-toolkit v0.23.2
+	github.com/giantswarm/mcp-oauth v1.42.0
+	github.com/giantswarm/mcp-toolkit v0.23.3
 	github.com/giantswarm/mcp-toolkit/k8s v0.6.0
 	github.com/giantswarm/mcp-toolkit/telemetry v0.3.0
 	github.com/go-jose/go-jose/v4 v4.1.9
@@ -72,7 +72,7 @@ require (
 	github.com/prometheus/procfs v0.23.0 // indirect
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.2 // indirect
 	github.com/spf13/cast v1.7.1 // indirect
-	github.com/valkey-io/valkey-go v1.0.80 // indirect
+	github.com/valkey-io/valkey-go v1.0.81 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect

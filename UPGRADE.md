@@ -7,6 +7,38 @@ A section is headed with the version that ships it (`## 0.17.0 — <title>`).
 A pull request that adds notes heads them `## Next — <title>`; the release
 renames each `Next` to its version.
 
+## Next — the GitHub callback takes the provider name
+
+The GitHub connect flow and its callback move from
+`/connect/github-<client ID>` to `/connect/<providerName>`, the name in
+`github.oauth.client.providerName`.
+
+- **Register the new callback** on the GitHub App before upgrading:
+  `<issuer>/connect/<providerName>/callback`, for example
+  `https://workspace-manager.<domain>/connect/github/callback`. Remove the
+  `github-<client ID>` callback once no release serves it.
+- **Route the new path.** The agent-platform chart routes both paths from
+  giantswarm/agent-platform#1741 on; a hand-written route needs the new one.
+- **People authorize once more.** Grants stored under the old name are not
+  read. A grant is now bound to the client ID it was issued to, so moving the
+  instance to another App later keeps the callback and asks people to
+  authorize the new App.
+
+## Next — the OAuth storage moves to `oauth.storage`
+
+The OAuth state store is helm-mcp-lib's `oauth.storage`: it holds the people's
+GitHub grants (`github.oauth`) as well as the authorization server's state.
+The old key is refused by the schema; move it before upgrading.
+
+| Old | New |
+|---|---|
+| `oauth.authorizationServer.storage` | `oauth.storage` |
+
+- **GitHub grants need Valkey to last.** With `github.oauth.client.id` set,
+  `oauth.storage.type: memory` loses every grant on restart, and people
+  authorize the GitHub App again. Set `type: valkey` with its own `username`,
+  `keyPrefix` and `password.secretKeyRef`; more than one replica requires it.
+
 ## 0.17.18 — two replicas with a PodDisruptionBudget
 
 - **Two replicas.** `replicaCount` defaults to 2 (was 1), spread across nodes

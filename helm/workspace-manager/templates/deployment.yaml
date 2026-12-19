@@ -3,16 +3,16 @@
 {{- if and $githubEnabled (not (and .Values.oauth.enabled .Values.oauth.authorizationServer.enabled)) -}}
 {{- fail "githubOAuth requires oauth.enabled and oauth.authorizationServer.enabled" -}}
 {{- end -}}
-{{- $storage := .Values.oauth.authorizationServer.storage -}}
+{{- $storage := include "helm-mcp-lib.oauth.storage" . | fromJson -}}
 {{- if and .Values.oauth.enabled (eq $storage.type "valkey") (not (include "workspace-manager.sharedOAuth" .)) -}}
-{{- fail "OAuth Valkey storage requires oauth.authorizationServer.openIDProvider" -}}
+{{- fail "oauth.storage.type valkey requires oauth.authorizationServer.openIDProvider" -}}
 {{- end -}}
 {{- if and $githubEnabled (gt (int .Values.replicaCount) 1) (ne $storage.type "valkey") -}}
-{{- fail "githubOAuth requires OAuth Valkey storage with more than one replica" -}}
+{{- fail "githubOAuth with more than one replica requires oauth.storage.type valkey" -}}
 {{- end -}}
 {{- if and $githubEnabled (eq $storage.type "valkey") -}}
 {{- if not (and $storage.valkey.username $storage.valkey.keyPrefix $storage.valkey.password.secretKeyRef.name) -}}
-{{- fail "githubOAuth with Valkey requires a dedicated username, key prefix and password Secret" -}}
+{{- fail "githubOAuth with Valkey requires a dedicated oauth.storage.valkey username, keyPrefix and password Secret" -}}
 {{- end -}}
 {{- end -}}
 apiVersion: apps/v1
@@ -187,10 +187,6 @@ spec:
               value: /etc/workspace-manager/idp-ca/{{ .key }}
             {{- end }}
             {{- with .Values.oauth.authorizationServer }}
-            {{- if ne .storage.type "memory" }}
-            - name: OAUTH_STORAGE_BACKEND
-              value: {{ .storage.type | quote }}
-            {{- end }}
             {{- if not .clientIDMetadataDocuments.enabled }}
             - name: OAUTH_ENABLE_CLIENT_ID_METADATA_DOCUMENTS
               value: "false"

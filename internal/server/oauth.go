@@ -28,7 +28,6 @@ type OAuthConfig struct {
 
 type oauthRuntime struct {
 	runtime *oauthconfig.Runtime
-	issuer  string
 	handler *handler.Handler
 	cleanup func(context.Context) error
 	mcpPath string
@@ -53,7 +52,7 @@ func newOAuth(cfg OAuthConfig, mcpPath string, log *slog.Logger) (*oauthRuntime,
 	log.Info("OAuth resource server enabled", "issuer", settings.Server.Issuer,
 		"authorizationServer", !settings.Server.DisableAuthorizationServer,
 		"trustedAudiences", settings.Server.TrustedAudiences, "trustedIssuers", len(settings.TrustedIssuers))
-	return &oauthRuntime{runtime: runtime, issuer: settings.Server.Issuer, handler: runtime.Handler, cleanup: cleanup, mcpPath: mcpPath, log: log}, nil
+	return &oauthRuntime{runtime: runtime, handler: runtime.Handler, cleanup: cleanup, mcpPath: mcpPath, log: log}, nil
 }
 
 func (o *oauthRuntime) register(mux *http.ServeMux) {
