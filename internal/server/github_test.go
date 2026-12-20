@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -124,6 +125,38 @@ func TestGitHubAuthorizationOnTheWire(t *testing.T) {
 
 	member := idp.idToken(t, []string{"agent-platform"})
 	viewer := idp.callerIDToken(t, []string{"agent-platform"}, "sub-viewer", "viewer@lab.local", "platform-viewers")
+	t.Run("legacy caller keeps its URL capability", func(t *testing.T) {
+		post := func(token, session, body string) (int, string, string) {
+			t.Helper()
+			request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, httpServer.URL+"/mcp", strings.NewReader(body))
+			require.NoError(t, err)
+			request.Header.Set("Authorization", "Bearer "+token)
+			request.Header.Set("Content-Type", "application/json")
+			request.Header.Set("Accept", "application/json, text/event-stream")
+			if session != "" {
+				request.Header.Set(mcp.HeaderProtocolVersion, "2025-11-25")
+				request.Header.Set("Mcp-Session-Id", session)
+			}
+			response, err := httpServer.Client().Do(request)
+			require.NoError(t, err)
+			defer func() { _ = response.Body.Close() }()
+			data, err := io.ReadAll(response.Body)
+			require.NoError(t, err)
+			return response.StatusCode, response.Header.Get("Mcp-Session-Id"), string(data)
+		}
+		status, session, body := post(member, "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{"elicitation":{"url":{}}},"clientInfo":{"name":"test","version":"1"}}}`)
+		require.Equal(t, http.StatusOK, status, body)
+		require.NotEmpty(t, session)
+		status, _, body = post(member, session, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+		require.Equal(t, http.StatusAccepted, status, body)
+		const call = `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_owners","arguments":{"organization":"private","provider":"github"}}}`
+		status, _, body = post(member, session, call)
+		require.Equal(t, http.StatusOK, status, body)
+		require.Contains(t, body, `"code":-32042`)
+		require.Contains(t, body, "/connect/github?")
+		status, _, body = post(viewer, session, call)
+		require.Equal(t, http.StatusNotFound, status, body)
+	})
 	for _, test := range []struct {
 		name        string
 		token       string

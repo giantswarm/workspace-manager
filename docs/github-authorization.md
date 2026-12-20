@@ -33,6 +33,10 @@ access token from muster during the migration. Removing that exception is
 tracked in [workspace-manager #247](https://github.com/giantswarm/workspace-manager/issues/247).
 Workspace mirroring and Session Git use their own credentials.
 
+MCP 2025-11-25 clients declare URL mode when they open a session. Route their
+requests to the replica that opened the session, or run one replica.
+MCP 2026-07-28 requests are stateless.
+
 ## Deployment upgrade and recovery
 
 Inventory each installation's workspace Organizations, forge instances, and

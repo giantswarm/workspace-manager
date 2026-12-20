@@ -84,7 +84,7 @@ func readOnly() mcp.ToolOption {
 func NewMCPServer(cfg Config, version string) *mcpserver.MCPServer {
 	s := mcpserver.NewMCPServer("workspace-manager", version,
 		mcpserver.WithToolHandlerMiddleware(genAIToolName),
-		mcpserver.WithToolHandlerMiddleware(connectRetry(cfg.Elicitor)),
+		mcpserver.WithToolHandlerMiddleware(connectGitHub(cfg.Elicitor)),
 		toolpolicymcpgo.New(toolpolicy.Options{
 			Meter: otel.Meter(tracerName), Logger: slog.Default(), Timeout: -1,
 			User: func(ctx context.Context) slog.LogValuer {

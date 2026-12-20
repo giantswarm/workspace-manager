@@ -2,8 +2,10 @@ package server
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/giantswarm/mcp-toolkit/httpx"
+	urlelicitationmcpgo "github.com/giantswarm/mcp-toolkit/urlelicitation/mcpgo"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 
 	"github.com/giantswarm/workspace-manager/internal/grant"
@@ -24,17 +26,17 @@ func (s *Server) routes(mux *http.ServeMux, cfg Config, mcpSrv *mcpserver.MCPSer
 		mux.Handle("GET "+grant.JWKSPath, cfg.JWKS)
 	}
 
-	// The endpoint is stateless: it hands out no session ID, so any replica
-	// answers any request. Cross-origin browser requests and, on a loopback
-	// listener, a foreign Host are refused unless cfg.Origins allows them.
-	// mcp-go reads a POST body whole before validating it (CVE-2026-108859):
-	// the bound keeps that read small.
-	mcpHandler := mcpserver.NewStreamableHTTPServer(mcpSrv,
+	options := []mcpserver.StreamableHTTPOption{
 		mcpserver.WithStreamableHTTPServer(s.http),
 		mcpserver.WithEndpointPath(cfg.MCPPath),
-		mcpserver.WithStateLess(true),
 		mcpserver.WithAllowedHosts(cfg.Origins.AllowedHosts...),
-	)
+	}
+	if cfg.GitHub != nil {
+		options = append(options, urlelicitationmcpgo.CallerBoundLegacySessionOptions(s.oauth.runtime.SessionOwner, time.Hour)...)
+	} else {
+		options = append(options, mcpserver.WithStateLess(true))
+	}
+	mcpHandler := mcpserver.NewStreamableHTTPServer(mcpSrv, options...)
 	protected, err := httpx.ProtectOriginWith(s.guard(mcpHandler), cfg.Origins)
 	if err != nil {
 		return err
