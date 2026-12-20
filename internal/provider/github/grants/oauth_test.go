@@ -39,7 +39,7 @@ func newGrantedGitHub(t *testing.T) (*GitHub, *providers.UserInfo, func(clientID
 	newGrants := func(clientID string) *thirdparty.Grants {
 		grants, err := thirdparty.NewGrants(thirdparty.GrantsConfig{
 			Store: store.ThirdPartyGrantStore(), KeyRing: ring,
-			ClientRegistrations: []thirdparty.ClientRegistration{{Name: github.registration(), Provider: appProvider{mock.NewProvider(), clientID}}},
+			ClientRegistrations: []thirdparty.ClientRegistration{{Name: github.Instance, Provider: appProvider{mock.NewProvider(), clientID}}},
 			ConnectURL:          func(thirdparty.GrantKey) (string, error) { return "https://workspace.example.com/connect", nil },
 		})
 		require.NoError(t, err)

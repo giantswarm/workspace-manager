@@ -5,13 +5,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"os"
-	"strings"
 
-	"github.com/giantswarm/mcp-oauth/handler"
 	"github.com/giantswarm/mcp-oauth/oauthconfig"
-	"github.com/giantswarm/mcp-oauth/providers"
-	"github.com/giantswarm/mcp-oauth/providers/github"
 	"github.com/giantswarm/mcp-oauth/thirdparty"
 )
 
@@ -19,6 +14,7 @@ var ErrUnverifiedCaller = errors.New("GitHub authorization requires a verified p
 
 // GitHub holds workspace-manager's own user grants for one GitHub provider instance.
 type GitHub struct {
+	// Instance names the provider and the OAuth callback path segment.
 	Instance         string
 	ClientID         string
 	ClientSecretFile string
@@ -37,22 +33,15 @@ func (g *GitHub) Mount(mux *http.ServeMux, runtime *oauthconfig.Runtime) error {
 	if g.Instance == "" || g.ClientID == "" || g.ClientSecretFile == "" {
 		return errors.New("GitHub authorization requires a provider instance, client ID and client secret file")
 	}
-	secret, err := os.ReadFile(g.ClientSecretFile)
-	clientSecret := strings.TrimSpace(string(secret))
-	if err != nil || clientSecret == "" {
-		return errors.New("GitHub authorization client secret file is unreadable or empty")
+	client, err := oauthconfig.NewGitHubAppClient(oauthconfig.GitHubAppClientSettings{
+		Name: g.Instance, ClientID: g.ClientID, ClientSecretFile: g.ClientSecretFile, HTTPClient: g.HTTPClient,
+	})
+	if err != nil {
+		return err
 	}
 	grants, err := runtime.RegisterThirdPartyGrants(mux, oauthconfig.ThirdPartyGrantsSettings{
 		ResourceName: "workspace-manager",
-		Clients: []oauthconfig.ThirdPartyClient{{
-			Name:        g.registration(),
-			DisplayName: "GitHub",
-			NewProvider: func(redirectURL string) (providers.Provider, error) {
-				return github.NewProvider(&github.Config{
-					ClientID: g.ClientID, ClientSecret: clientSecret, RedirectURL: redirectURL, HTTPClient: g.HTTPClient,
-				})
-			},
-		}},
+		Clients:      []oauthconfig.ThirdPartyClient{client},
 	})
 	if err != nil {
 		return err
@@ -99,22 +88,11 @@ func (g *GitHub) key(ctx context.Context) (thirdparty.GrantKey, error) {
 	if g.runtime == nil {
 		return thirdparty.GrantKey{}, errors.New("GitHub authorization is unavailable")
 	}
-	user, ok := handler.UserInfoFromContext(ctx)
-	if !ok || user == nil || user.IsOBO() {
-		return thirdparty.GrantKey{}, ErrUnverifiedCaller
-	}
-	owner, err := g.runtime.Server.SubjectIdentifier(user)
+	key, err := g.runtime.UserGrantKey(ctx, g.Instance)
 	if err != nil {
 		return thirdparty.GrantKey{}, ErrUnverifiedCaller
 	}
-	return thirdparty.GrantKey{Owner: owner, Client: g.registration()}, nil
-}
-
-// registration is the provider instance's name, so the callback URL stays
-// when the instance moves to another App. mcp-oauth binds each grant to the
-// client ID it was issued to, so a grant of the previous App is not used.
-func (g *GitHub) registration() string {
-	return g.Instance
+	return key, nil
 }
 
 type acceptedKey struct{}

@@ -172,7 +172,7 @@ func addOwnersTool(s *mcpserver.MCPServer, store *workspace.Store, instances []p
 		legacy, _ := grants.Token(ctx, in.Provider)
 		token, err := github.Token(ctx, in.Provider, legacy)
 		if err != nil {
-			return providerError(ctx, req, elicitor, "list owners", err)
+			return providerError(ctx, elicitor, "list owners", err)
 		}
 		if token == "" {
 			return grantRequired(), nil
@@ -181,7 +181,7 @@ func addOwnersTool(s *mcpserver.MCPServer, store *workspace.Store, instances []p
 		switch {
 		case errors.Is(err, provider.ErrCredentialRefused):
 			if err := github.Refused(ctx, in.Provider, token); err != nil {
-				return providerError(ctx, req, elicitor, "list owners", err)
+				return providerError(ctx, elicitor, "list owners", err)
 			}
 			return grantRequired(), nil
 		case err != nil:

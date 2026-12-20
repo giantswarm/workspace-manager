@@ -41,7 +41,7 @@ func addAuthorizeTool(s *mcpserver.MCPServer, a *authorize.Authorizer, elicitor 
 		if err != nil {
 			var required *thirdparty.AuthorizationRequiredError
 			if errors.As(err, &required) {
-				return providerError(ctx, req, elicitor, "authorize workspace", err)
+				return providerError(ctx, elicitor, "authorize workspace", err)
 			}
 			return mcp.NewToolResultErrorFromErr("authorize workspace", err), nil
 		}
