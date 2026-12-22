@@ -1,10 +1,10 @@
 module github.com/giantswarm/workspace-manager
 
-go 1.26.7
+go 1.27.0
 
 require (
 	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20261204210525-474a40234d2e.2
-	github.com/giantswarm/gitops-commit v0.25.1
+	github.com/giantswarm/gitops-commit v0.25.4
 	github.com/giantswarm/mcp-oauth v1.44.0
 	github.com/giantswarm/mcp-toolkit v0.26.0
 	github.com/giantswarm/mcp-toolkit/k8s v0.7.0
