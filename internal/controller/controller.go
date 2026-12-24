@@ -37,9 +37,9 @@ import (
 // event, and how long after a failed cycle the next one is tried.
 const DefaultResync = 10 * time.Minute
 
-// DefaultSessionCleanupAfter is how long a Session's directory outlives the
-// Session's last turn: 14 days, the platform's Session idle TTL.
-const DefaultSessionCleanupAfter = 14 * 24 * time.Hour
+// DefaultUnknownSessionCleanupAfter is how long a directory whose Session kagent
+// does not know outlives the sync that first found it: 14 days.
+const DefaultUnknownSessionCleanupAfter = 14 * 24 * time.Hour
 
 // DeletionRecheck is how long after its last cycle a deleted workspace whose
 // session directories have no earlier cleanup date is looked after again.
@@ -87,17 +87,17 @@ type Config struct {
 	Resync time.Duration
 	// Sizing sizes each volume; the zero value is DefaultSizing.
 	Sizing Sizing
-	// SessionCleanupAfter is how long a Session's directory outlives the
-	// Session's last turn (the chart's sessions.cleanupAfter); zero is
-	// DefaultSessionCleanupAfter.
-	SessionCleanupAfter time.Duration
+	// UnknownSessionCleanupAfter is how long a directory whose Session kagent does
+	// not know outlives the sync that first found it (the chart's
+	// sessions.unknownCleanupAfter); zero is DefaultUnknownSessionCleanupAfter.
+	UnknownSessionCleanupAfter time.Duration
 	// SessionPoll is how often kagent's Sessions are listed, once for every
 	// workspace, for a Session deleted since the last sync: its directory
 	// goes in a cleanup-only Job (the chart's sessions.poll); zero is
 	// DefaultSessionPoll.
 	SessionPoll time.Duration
-	// Sessions lists kagent's Sessions, whose last turns the session
-	// directories' cleanup works from; nil cleans up no directory.
+	// Sessions lists kagent's Sessions, which the session directories'
+	// cleanup works from; nil cleans up no directory.
 	Sessions Sessions
 	// Listings resolve a workspace's sources; nil fails every cycle.
 	Listings Listings
@@ -139,8 +139,8 @@ type Controller struct {
 	secrets   provider.Secrets
 	status    *Status
 	election  *LeaderElection
-	// sessionCleanupAfter is the session directories' cleanup window.
-	sessionCleanupAfter time.Duration
+	// unknownSessionCleanupAfter is the session directories' cleanup window.
+	unknownSessionCleanupAfter time.Duration
 	// sessionPoll is how often a workspace with session directories checks
 	// kagent's listing for a deleted Session, listed reads it.
 	sessionPoll time.Duration
@@ -161,8 +161,8 @@ func New(cfg Config) *Controller {
 	if cfg.Sizing == (Sizing{}) {
 		cfg.Sizing = DefaultSizing
 	}
-	if cfg.SessionCleanupAfter == 0 {
-		cfg.SessionCleanupAfter = DefaultSessionCleanupAfter
+	if cfg.UnknownSessionCleanupAfter == 0 {
+		cfg.UnknownSessionCleanupAfter = DefaultUnknownSessionCleanupAfter
 	}
 	if cfg.SessionPoll == 0 {
 		cfg.SessionPoll = DefaultSessionPoll
@@ -181,23 +181,23 @@ func New(cfg Config) *Controller {
 		instances[in.Name] = in
 	}
 	return &Controller{
-		dynamic:             cfg.Dynamic,
-		core:                cfg.Core,
-		namespace:           cfg.Namespace,
-		resync:              cfg.Resync,
-		volumes:             Volumes{Client: cfg.Core, StorageClass: cfg.StorageClass},
-		sizing:              cfg.Sizing,
-		jobs:                Jobs{Client: cfg.Core, Template: cfg.SyncJobTemplate, Image: cfg.SyncImage, ImagePullPolicy: cfg.SyncImagePullPolicy, Roots: cfg.SyncRoots},
-		listings:            cfg.Listings,
-		sessions:            cfg.Sessions,
-		instances:           instances,
-		secrets:             cfg.Secrets,
-		status:              NewStatus(cfg.Dynamic, cfg.Namespace),
-		election:            cfg.LeaderElection,
-		sessionCleanupAfter: cfg.SessionCleanupAfter,
-		sessionPoll:         cfg.SessionPoll,
-		now:                 cfg.Now,
-		log:                 cfg.Logger,
+		dynamic:                    cfg.Dynamic,
+		core:                       cfg.Core,
+		namespace:                  cfg.Namespace,
+		resync:                     cfg.Resync,
+		volumes:                    Volumes{Client: cfg.Core, StorageClass: cfg.StorageClass},
+		sizing:                     cfg.Sizing,
+		jobs:                       Jobs{Client: cfg.Core, Template: cfg.SyncJobTemplate, Image: cfg.SyncImage, ImagePullPolicy: cfg.SyncImagePullPolicy, Roots: cfg.SyncRoots},
+		listings:                   cfg.Listings,
+		sessions:                   cfg.Sessions,
+		instances:                  instances,
+		secrets:                    cfg.Secrets,
+		status:                     NewStatus(cfg.Dynamic, cfg.Namespace),
+		election:                   cfg.LeaderElection,
+		unknownSessionCleanupAfter: cfg.UnknownSessionCleanupAfter,
+		sessionPoll:                cfg.SessionPoll,
+		now:                        cfg.Now,
+		log:                        cfg.Logger,
 	}
 }
 
@@ -336,7 +336,7 @@ func (c *Controller) run(ctx context.Context) error {
 	}
 	c.log.Info("controller started", "storageClass", c.volumes.StorageClass, "sizingFactor", c.sizing.Factor,
 		"sizingHeadroom", c.sizing.HeadroomFloor.String(), "sizingHeadroomShare", c.sizing.HeadroomShare,
-		"sizingMaxSize", quantityString(c.sizing.MaxSize), "resync", c.resync, "sessionCleanupAfter", c.sessionCleanupAfter, "sessionPoll", c.sessionPoll)
+		"sizingMaxSize", quantityString(c.sizing.MaxSize), "resync", c.resync, "unknownSessionCleanupAfter", c.unknownSessionCleanupAfter, "sessionPoll", c.sessionPoll)
 	go func() {
 		<-ctx.Done()
 		queue.ShutDown()

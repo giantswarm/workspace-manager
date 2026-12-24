@@ -1375,7 +1375,7 @@ func TestNewDefaults(t *testing.T) {
 	f := newFixture(t, testClass)
 	c := New(Config{Dynamic: f.dyn, Core: f.core, Namespace: testNamespace})
 	assert.Equal(t, DefaultSizing, c.sizing)
-	assert.Equal(t, DefaultSessionCleanupAfter, c.sessionCleanupAfter)
+	assert.Equal(t, DefaultUnknownSessionCleanupAfter, c.unknownSessionCleanupAfter)
 	assert.Equal(t, DefaultResync, c.resync)
 	assert.NotNil(t, c.jobs.Template, "the default Job template")
 }

@@ -171,18 +171,18 @@ func TestServeStorageClassFlag(t *testing.T) {
 func TestServeControllerFlags(t *testing.T) {
 	f := newServeCmd().Flags()
 	for name, def := range map[string]string{
-		"sync-cycle":               controller.DefaultResync.String(),
-		"sessions-cleanup-after":   "336h0m0s", // 14 days, kagent's Session idle TTL on the platform
-		"sessions-poll":            controller.DefaultSessionPoll.String(),
-		"sizing-factor":            "1.5",
-		"sizing-headroom":          "4Gi",
-		"sizing-headroom-share":    "0.5",
-		"sizing-max-size":          "",
-		"sync-job-template":        "",
-		"sync-image":               "",
-		"leader-election":          "true",
-		"leader-election-identity": "",
-		"grant-signing-key":        "",
+		"sync-cycle":                     controller.DefaultResync.String(),
+		"sessions-unknown-cleanup-after": "336h0m0s", // 14 days
+		"sessions-poll":                  controller.DefaultSessionPoll.String(),
+		"sizing-factor":                  "1.5",
+		"sizing-headroom":                "4Gi",
+		"sizing-headroom-share":          "0.5",
+		"sizing-max-size":                "",
+		"sync-job-template":              "",
+		"sync-image":                     "",
+		"leader-election":                "true",
+		"leader-election-identity":       "",
+		"grant-signing-key":              "",
 	} {
 		flag := f.Lookup(name)
 		require.NotNil(t, flag, name)
@@ -190,18 +190,18 @@ func TestServeControllerFlags(t *testing.T) {
 	}
 
 	t.Setenv("WORKSPACE_MANAGER_SYNC_CYCLE", "30m")
-	t.Setenv("WORKSPACE_MANAGER_SESSIONS_CLEANUP_AFTER", "168h")
+	t.Setenv("WORKSPACE_MANAGER_SESSIONS_UNKNOWN_CLEANUP_AFTER", "168h")
 	t.Setenv("WORKSPACE_MANAGER_SESSIONS_POLL", "1m")
 	t.Setenv("WORKSPACE_MANAGER_SIZING_FACTOR", "2")
 	f = newServeCmd().Flags()
 	assert.Equal(t, "30m0s", f.Lookup("sync-cycle").DefValue)
-	assert.Equal(t, "168h0m0s", f.Lookup("sessions-cleanup-after").DefValue)
+	assert.Equal(t, "168h0m0s", f.Lookup("sessions-unknown-cleanup-after").DefValue)
 	assert.Equal(t, "1m0s", f.Lookup("sessions-poll").DefValue)
 	assert.Equal(t, "2", f.Lookup("sizing-factor").DefValue)
 }
 
 func validServeOptions() *serveOptions {
-	return &serveOptions{namespace: "kagent", storageClass: "efs-rwx", syncCycle: time.Hour, sessionCleanupAfter: 720 * time.Hour, sessionPoll: time.Minute,
+	return &serveOptions{namespace: "kagent", storageClass: "efs-rwx", syncCycle: time.Hour, unknownSessionCleanupAfter: 720 * time.Hour, sessionPoll: time.Minute,
 		sizingFactor: 2, sizingHeadroom: "10Gi", sizingHeadroomShare: 0.25, sizingMaxSize: "500Gi",
 		syncJobTemplate: "testdata/sync-job.yaml", leaderElection: true, leaderIdentity: "workspace-manager-0",
 		grantTTL: 5 * time.Minute, grantAudience: "kagent", grantBroker: "workspace-manager", grantAgentNamespace: "kagent",
@@ -212,7 +212,7 @@ func TestServeControllerConfig(t *testing.T) {
 	cfg, err := validServeOptions().controllerConfig()
 	require.NoError(t, err)
 	assert.Equal(t, time.Hour, cfg.Resync)
-	assert.Equal(t, 720*time.Hour, cfg.SessionCleanupAfter)
+	assert.Equal(t, 720*time.Hour, cfg.UnknownSessionCleanupAfter)
 	assert.Equal(t, time.Minute, cfg.SessionPoll)
 	assert.Equal(t, "efs-rwx", cfg.StorageClass)
 	assert.InDelta(t, 2.0, cfg.Sizing.Factor, 0)
@@ -270,7 +270,7 @@ func TestServeControllerConfigFailsTheStart(t *testing.T) {
 		want   string
 	}{
 		"zero cycle":         {func(o *serveOptions) { o.syncCycle = 0 }, "--sync-cycle"},
-		"negative cleanup":   {func(o *serveOptions) { o.sessionCleanupAfter = -time.Hour }, "--sessions-cleanup-after"},
+		"negative cleanup":   {func(o *serveOptions) { o.unknownSessionCleanupAfter = -time.Hour }, "--sessions-unknown-cleanup-after"},
 		"zero poll":          {func(o *serveOptions) { o.sessionPoll = 0 }, "--sessions-poll"},
 		"bad headroom":       {func(o *serveOptions) { o.sizingHeadroom = "lots" }, "--sizing-headroom"},
 		"bad max size":       {func(o *serveOptions) { o.sizingMaxSize = "huge" }, "--sizing-max-size"},

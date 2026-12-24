@@ -82,11 +82,11 @@ func newCleanupLab(t *testing.T) *cleanupLab {
 	t.Cleanup(func() { _ = sessions.Close() })
 	l.c = New(Config{
 		Dynamic: dyn, Core: core, Namespace: testNamespace, StorageClass: testClass, Resync: 10 * time.Minute,
-		SessionCleanupAfter: labWindow,
-		Sessions:            sessions,
-		Listings:            &listings{items: map[string][]provider.Item{}},
-		Instances:           []provider.Instance{{Name: testProvider, KindName: "stub", Kind: stubKind{}}},
-		SyncServiceAccount:  "workspace-manager-sync", SyncImage: "gsoci.azurecr.io/giantswarm/workspace-manager:test",
+		UnknownSessionCleanupAfter: labWindow,
+		Sessions:                   sessions,
+		Listings:                   &listings{items: map[string][]provider.Item{}},
+		Instances:                  []provider.Instance{{Name: testProvider, KindName: "stub", Kind: stubKind{}}},
+		SyncServiceAccount:         "workspace-manager-sync", SyncImage: "gsoci.azurecr.io/giantswarm/workspace-manager:test",
 		Now:    l.clock,
 		Logger: slog.New(slog.NewTextHandler(l.logs, nil)),
 	})
@@ -187,11 +187,11 @@ func gitCmd(t *testing.T, dir string, args ...string) {
 }
 
 // TestSessionDirectoriesAreCleanedUp walks the cleanup through a workspace's
-// life on a real API server with a fake kagent and a one-hour window: an old
-// directory goes and a newer one stays, a Session deleted in kagent loses its
-// directory at the next poll, a dropped mirror stays while borrowed and goes
-// after, the status lists the directories, and a deleted workspace's volume
-// goes with its last directory, not before.
+// life on a real API server with a fake kagent and a one-hour window: a
+// listed Session's directory stays past the window, a Session deleted in
+// kagent loses its directory at the next poll, a dropped mirror stays while
+// borrowed and goes after, the status lists the directories, and a deleted
+// workspace's volume goes with its last directory, not before.
 func TestSessionDirectoriesAreCleanedUp(t *testing.T) {
 	l := newCleanupLab(t)
 	now := l.clock()
@@ -203,18 +203,18 @@ func TestSessionDirectoriesAreCleanedUp(t *testing.T) {
 	gitCmd(t, mirrorDir, "init", "--quiet", "--bare")
 	require.NoError(t, (&mirror.Manifest{SyncedAt: now.Add(-24 * time.Hour), Repositories: []mirror.Entry{{Provider: testProvider, Owner: testOwner, Name: "old",
 		Path: "mirrors/acme/old.git", CloneURL: "https://code.test/acme/old.git", DefaultBranch: "main", PushedAt: now.Add(-48 * time.Hour), SizeBytes: 100}}}).Write(l.volume))
-	oldDir := l.sessionDir("11111111-0000-0000-0000-000000000001", 10)
-	newerDir := l.sessionDir("11111111-0000-0000-0000-000000000002", 4096)
+	reviewDir := l.sessionDir("11111111-0000-0000-0000-000000000001", 10)
+	fixDir := l.sessionDir("11111111-0000-0000-0000-000000000002", 4096)
 	doomedDir := l.sessionDir("11111111-0000-0000-0000-000000000003", 20)
 	gitCmd(t, doomedDir, "clone", "--quiet", "--shared", "--no-checkout", mirrorDir, "old")
-	onVolume := func(id, name string, lastTurn time.Time) kagent.Session {
-		return kagent.Session{ID: id, Name: name, Creator: "you@example.com", CreatedAt: now.Add(-3 * labWindow), LastTurn: lastTurn, Driver: labDriver, Handle: labHandle}
+	onVolume := func(id, name string) kagent.Session {
+		return kagent.Session{ID: id, Name: name, Creator: "you@example.com", Driver: labDriver, Handle: labHandle}
 	}
-	l.kagent.Put(onVolume("11111111-0000-0000-0000-000000000001", "Review PR", now.Add(-2*labWindow)))
-	l.kagent.Put(onVolume("11111111-0000-0000-0000-000000000002", "Fix the flaky test", now.Add(-10*time.Minute)))
-	l.kagent.Put(onVolume("11111111-0000-0000-0000-000000000003", "Bump deps", now.Add(-5*time.Minute)))
+	l.kagent.Put(onVolume("11111111-0000-0000-0000-000000000001", "Review PR"))
+	l.kagent.Put(onVolume("11111111-0000-0000-0000-000000000002", "Fix the flaky test"))
+	l.kagent.Put(onVolume("11111111-0000-0000-0000-000000000003", "Bump deps"))
 	// A Session on another workspace's volume is not this workspace's.
-	l.kagent.Put(kagent.Session{ID: "22222222-0000-0000-0000-000000000001", LastTurn: now, Driver: labDriver, Handle: "fs-0123::fsap-other"})
+	l.kagent.Put(kagent.Session{ID: "22222222-0000-0000-0000-000000000001", Driver: labDriver, Handle: "fs-0123::fsap-other"})
 
 	ws := workspaceNamed(labWorkspace)
 	ws.UID, ws.Generation, ws.ResourceVersion = "", 0, ""
@@ -233,7 +233,7 @@ func TestSessionDirectoriesAreCleanedUp(t *testing.T) {
 	require.Empty(t, res.CleanedUp)
 	require.Equal(t, []string{"acme/old"}, res.Dropped)
 	require.Len(t, l.inventory(), 3, "the status lists every directory before the cleanup")
-	require.DirExists(t, oldDir)
+	require.DirExists(t, reviewDir)
 
 	// The claim binds to its CSI volume, which the Sessions name.
 	claim, err := l.core.CoreV1().PersistentVolumeClaims(testNamespace).Get(l.ctx, ClaimName(ws), metav1.GetOptions{})
@@ -252,7 +252,7 @@ func TestSessionDirectoriesAreCleanedUp(t *testing.T) {
 	_, err = l.core.CoreV1().PersistentVolumeClaims(testNamespace).Update(l.ctx, claim, metav1.UpdateOptions{})
 	require.NoError(t, err)
 
-	// An old directory goes, a newer one stays: nothing changed in the
+	// Every listed Session's directory stays: nothing changed in the
 	// selection, so the Job only looks after the session directories.
 	l.requestSync()
 	l.reconcile()
@@ -262,33 +262,33 @@ func TestSessionDirectoriesAreCleanedUp(t *testing.T) {
 	require.Equal(t, metav1.ConditionTrue, cond.Status)
 	require.Contains(t, cond.Message, "kagent lists 3 Sessions on the volume")
 	res = l.runJob()
-	require.Equal(t, []string{"11111111-0000-0000-0000-000000000001"}, res.CleanedUp)
-	require.NoDirExists(t, oldDir)
-	require.DirExists(t, newerDir)
+	require.Empty(t, res.CleanedUp)
+	require.DirExists(t, reviewDir)
+	require.DirExists(t, fixDir)
 	require.DirExists(t, mirrorDir, "the dropped mirror stays while borrowed")
 	ws = l.workspace()
 	require.Equal(t, v1alpha1.SyncNoChange, ws.Status.LastSync.Result)
 	inv := l.inventory()
-	require.Len(t, inv, 2)
-	require.NotContains(t, inv, "11111111-0000-0000-0000-000000000001", "the status no longer lists the deleted directory")
-	newer := inv["11111111-0000-0000-0000-000000000002"]
-	require.Equal(t, "Fix the flaky test", newer.Name)
-	require.Equal(t, "you@example.com", newer.Creator)
-	require.False(t, newer.Unknown)
-	require.True(t, newer.LastTurn.Time.Equal(now.Add(-10*time.Minute)))
-	require.True(t, newer.CleanupAfter.Time.Equal(now.Add(-10*time.Minute+labWindow)), "cleanup %s", newer.CleanupAfter)
-	require.Equal(t, int64(4096), newer.Size.Value())
+	require.Len(t, inv, 3)
+	fix := inv["11111111-0000-0000-0000-000000000002"]
+	require.Equal(t, "Fix the flaky test", fix.Name)
+	require.Equal(t, "you@example.com", fix.Creator)
+	require.False(t, fix.Unknown)
+	require.Nil(t, fix.CleanupAfter, "a listed Session's directory has no cleanup date")
+	require.Equal(t, int64(4096), fix.Size.Value())
 
-	// The Session borrowing from the dropped mirror is deleted in kagent: at
-	// the next poll, with no cycle due, its directory goes in a cleanup-only
-	// run, and the mirror with it.
+	// Two Sessions are deleted in kagent, one of them borrowing from the
+	// dropped mirror: at the next poll, with no cycle due, their directories
+	// go in a cleanup-only run, and the mirror with them.
+	l.kagent.Delete("11111111-0000-0000-0000-000000000001")
 	l.kagent.Delete("11111111-0000-0000-0000-000000000003")
 	l.advance(DefaultSessionPoll)
 	l.reconcile()
 	ws = l.workspace()
 	require.Equal(t, v1alpha1.TriggerSessionDeleted, ws.Status.ActiveSync.Trigger)
 	res = l.runJob()
-	require.Equal(t, []string{"11111111-0000-0000-0000-000000000003"}, res.CleanedUp)
+	require.Equal(t, []string{"11111111-0000-0000-0000-000000000001", "11111111-0000-0000-0000-000000000003"}, res.CleanedUp)
+	require.NoDirExists(t, reviewDir)
 	require.Equal(t, []string{"acme/old"}, res.Deleted)
 	require.NoDirExists(t, doomedDir)
 	require.NoDirExists(t, mirrorDir)
@@ -305,20 +305,22 @@ func TestSessionDirectoriesAreCleanedUp(t *testing.T) {
 	require.Len(t, ws.Status.Sessions, 1)
 	require.Equal(t, v1alpha1.ReasonDeleting, meta.FindStatusCondition(ws.Status.Conditions, v1alpha1.ConditionSynced).Reason)
 	require.Equal(t, DefaultSessionPoll, l.reconcile(), "the kept directory's Session is looked for within the poll")
-	l.advance(DefaultSessionPoll)
-	require.Equal(t, DefaultSessionPoll, l.reconcile(), "a Session kagent still lists starts no cycle")
+	l.advance(2 * labWindow)
+	require.Equal(t, DefaultSessionPoll, l.reconcile(), "a Session kagent still lists starts no cycle, past the window too")
 	require.Nil(t, l.workspace().Status.ActiveSync)
 	claim, err = l.core.CoreV1().PersistentVolumeClaims(testNamespace).Get(l.ctx, ClaimName(ws), metav1.GetOptions{})
 	require.NoError(t, err)
 	require.Nil(t, claim.DeletionTimestamp, "the volume stays while a session directory is left")
-	require.DirExists(t, newerDir)
+	require.DirExists(t, fixDir)
 
-	// The last directory's window passes: it goes, and the volume and the
-	// workspace with it.
-	l.advance(newer.CleanupAfter.Sub(l.clock()))
+	// The last Session is deleted in kagent: at the next poll its directory
+	// goes, and the volume and the workspace with it.
+	l.kagent.Delete("11111111-0000-0000-0000-000000000002")
+	l.advance(DefaultSessionPoll)
 	l.reconcile()
+	require.NotNil(t, l.workspace().Status.ActiveSync, "the deleted Session starts the deletion cycle within the poll")
 	l.runJob()
-	require.NoDirExists(t, newerDir)
+	require.NoDirExists(t, fixDir)
 	claim, err = l.core.CoreV1().PersistentVolumeClaims(testNamespace).Get(l.ctx, ClaimName(ws), metav1.GetOptions{})
 	if err == nil {
 		require.NotNil(t, claim.DeletionTimestamp, "the claim is deleted (the API server's pvc-protection finalizer holds it)")

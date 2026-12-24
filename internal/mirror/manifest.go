@@ -58,22 +58,17 @@ type SessionDirectory struct {
 	// Name and Creator are the Session's, as kagent listed it.
 	Name    string `json:"name,omitempty"`
 	Creator string `json:"creator,omitempty"`
-	// LastTurn is the Session's last turn as kagent listed it; nil before
-	// its first turn and for a Session kagent does not know.
-	LastTurn *time.Time `json:"lastTurn,omitempty"`
-	// Known says kagent listed the Session at this sync: a known Session
-	// missing from a later listing was deleted, and its directory goes at
-	// once.
+	// Known says kagent listed the Session at this sync: the directory stays
+	// while kagent lists it, and goes at once when a later listing misses it.
 	Known bool `json:"known,omitempty"`
 	// FirstSeen is when a sync first found the directory, from which a
 	// directory whose Session kagent does not know is cleaned up.
 	FirstSeen time.Time `json:"firstSeen"`
 	// SizeBytes is the directory's size as measured by this sync.
 	SizeBytes int64 `json:"sizeBytes"`
-	// CleanupAfter is when the directory goes: the cleanup window after the
-	// Session's last turn (its creation before the first), or after
-	// FirstSeen for a Session kagent does not know. Zero when the sync had
-	// no cleanup window.
+	// CleanupAfter is when a directory whose Session kagent does not know
+	// goes: the cleanup window after FirstSeen. Zero for a known Session's
+	// directory and when the sync had no cleanup window.
 	CleanupAfter time.Time `json:"cleanupAfter,omitzero"`
 	// Error is why the sync could neither measure nor delete the directory:
 	// it stays, with the size a previous sync measured.

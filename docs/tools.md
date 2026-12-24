@@ -204,7 +204,7 @@ Returns the Sessions that still have a directory on its volume. On a workspace a
 ```text
 Get a workspace of your Organization: sources, last and running sync, mirrors, volume storage and Session directories.
 
-The mirrors are the last sync's repositories with their sizes measured then; each Session directory comes with its size and cleanup date.
+The mirrors are the last sync's repositories with their sizes measured then; each Session directory comes with its size and, when kagent does not know its Session, its cleanup date.
 ```
 
 ```json

@@ -394,9 +394,11 @@ spec:
                   properties:
                     cleanupAfter:
                       description: |-
-                        CleanupAfter is when the directory is deleted: the cleanup window (14
-                        days by default) after its Session's last turn. A Session deleted in
-                        kagent loses its directory at once, within the manager's session poll.
+                        CleanupAfter is when a directory whose Session kagent does not list is
+                        deleted: the cleanup window (14 days by default) after a sync first
+                        found it. A listed Session's directory has none: it stays while kagent
+                        lists the Session, and goes at once, within the manager's session poll,
+                        once the Session is deleted in kagent.
                       format: date-time
                       type: string
                     creator:
@@ -406,12 +408,6 @@ spec:
                       description: |-
                         Error is why the last sync could neither measure nor delete the
                         directory: it stays, with the size measured before.
-                      type: string
-                    lastTurn:
-                      description: |-
-                        LastTurn is the Session's last turn in kagent; absent before its first
-                        turn and for a Session kagent does not know.
-                      format: date-time
                       type: string
                     name:
                       description: Name is the Session's display name in kagent.

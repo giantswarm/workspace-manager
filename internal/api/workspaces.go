@@ -212,16 +212,16 @@ type Storage struct {
 
 // SessionDirectory is one Session's directory on the volume.
 type SessionDirectory struct {
-	// Session is the Session's id; Name, Creator and LastTurn are kagent's.
-	Session  string     `json:"session"`
-	Name     string     `json:"name,omitempty"`
-	Creator  string     `json:"creator,omitempty"`
-	LastTurn *time.Time `json:"lastTurn,omitempty"`
+	// Session is the Session's id; Name and Creator are kagent's.
+	Session string `json:"session"`
+	Name    string `json:"name,omitempty"`
+	Creator string `json:"creator,omitempty"`
 	// Unknown marks a directory whose Session kagent does not list: it goes
 	// after the cleanup window from when a sync first found it.
 	Unknown   bool  `json:"unknown,omitempty"`
 	SizeBytes int64 `json:"sizeBytes"`
-	// CleanupAfter is when the directory is deleted.
+	// CleanupAfter is when a directory whose Session kagent does not list is
+	// deleted; absent for a listed Session's.
 	CleanupAfter *time.Time `json:"cleanupAfter,omitempty"`
 	// Error is why the last sync could neither measure nor delete it.
 	Error string `json:"error,omitempty"`
@@ -287,7 +287,7 @@ func addWorkspaceTools(s *mcpserver.MCPServer, t *workspaceTools) {
 
 	s.AddTool(mcp.NewTool("get_workspace",
 		tooldescmcpgo.Describe("Get a workspace of your Organization: sources, last and running sync, mirrors, volume storage and Session directories.",
-			"The mirrors are the last sync's repositories with their sizes measured then; each Session directory comes with its size and cleanup date."),
+			"The mirrors are the last sync's repositories with their sizes measured then; each Session directory comes with its size and, when kagent does not know its Session, its cleanup date."),
 		nameArg,
 		readOnly(),
 		mcp.WithOpenWorldHintAnnotation(false),
@@ -532,10 +532,6 @@ func (t *workspaceTools) detail(ctx context.Context, ws *v1alpha1.Workspace) (*W
 	}
 	for _, s := range ws.Status.Sessions {
 		sd := SessionDirectory{Session: s.Session, Name: s.Name, Creator: s.Creator, Unknown: s.Unknown, Error: s.Error}
-		if s.LastTurn != nil {
-			at := s.LastTurn.UTC()
-			sd.LastTurn = &at
-		}
 		if s.Size != nil {
 			sd.SizeBytes = s.Size.Value()
 		}

@@ -47,7 +47,7 @@ grant:
 sync:
   cycle: 1h
 sessions:
-  cleanupAfter: 168h
+  unknownCleanupAfter: 168h
 storage:
   storageClassName: efs-rwx
   sizing:

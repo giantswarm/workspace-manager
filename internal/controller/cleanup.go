@@ -35,7 +35,7 @@ type Sessions interface {
 func (c *Controller) cleanup(ctx context.Context, ws *v1alpha1.Workspace) (*mirror.Cleanup, metav1.Condition, error) {
 	if c.sessions == nil {
 		return nil, sessionsCleanedUp(ws, metav1.ConditionFalse, v1alpha1.ReasonKagentNotConfigured,
-			"no session directory is cleaned up: the manager runs without kagent, whose Sessions' last turns the cleanup works from"), nil
+			"no session directory is cleaned up: the manager runs without kagent, whose Session listing the cleanup works from"), nil
 	}
 	ref, reason, err := workspace.Volume(ctx, c.core, c.namespace, ws)
 	if err != nil {
@@ -49,15 +49,15 @@ func (c *Controller) cleanup(ctx context.Context, ws *v1alpha1.Workspace) (*mirr
 		c.log.Warn("session directories not cleaned up: kagent's listing failed", "workspace", ws.Name, "error", err)
 		return nil, sessionsCleanedUp(ws, metav1.ConditionFalse, v1alpha1.ReasonKagentUnavailable, "no session directory is cleaned up: "+err.Error()), nil
 	}
-	out := &mirror.Cleanup{AfterSeconds: int64(c.sessionCleanupAfter / time.Second), Sessions: map[string]mirror.Session{}}
+	out := &mirror.Cleanup{AfterSeconds: int64(c.unknownSessionCleanupAfter / time.Second), Sessions: map[string]mirror.Session{}}
 	for _, s := range sessions {
 		if s.Driver != ref.Driver || s.Handle != ref.Handle {
 			continue
 		}
-		out.Sessions[s.ID] = mirror.Session{Name: s.Name, Creator: s.Creator, CreatedAt: s.CreatedAt.UTC(), LastTurn: s.LastTurn.UTC()}
+		out.Sessions[s.ID] = mirror.Session{Name: s.Name, Creator: s.Creator}
 	}
 	return out, sessionsCleanedUp(ws, metav1.ConditionTrue, v1alpha1.ReasonSessionsListed,
-		fmt.Sprintf("kagent lists %d Sessions on the volume; their directories go %s after the last turn", len(out.Sessions), c.sessionCleanupAfter)), nil
+		fmt.Sprintf("kagent lists %d Sessions on the volume; their directories stay while kagent lists them", len(out.Sessions))), nil
 }
 
 // housekeep cleans up session directories on a live workspace with no cycle
@@ -231,9 +231,6 @@ func sessionDirectories(m *mirror.Manifest) []v1alpha1.SessionDirectory {
 	for _, d := range m.Sessions {
 		sd := v1alpha1.SessionDirectory{Session: d.Session, Name: d.Name, Creator: d.Creator, Unknown: !d.Known,
 			Size: resource.NewQuantity(d.SizeBytes, resource.BinarySI)}
-		if d.LastTurn != nil {
-			sd.LastTurn = &metav1.Time{Time: *d.LastTurn}
-		}
 		if !d.CleanupAfter.IsZero() {
 			sd.CleanupAfter = &metav1.Time{Time: d.CleanupAfter}
 		}
