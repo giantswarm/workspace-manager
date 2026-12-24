@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/giantswarm/mcp-oauth/handler"
+
 	"github.com/giantswarm/mcp-toolkit/httpx"
 	urlelicitationmcpgo "github.com/giantswarm/mcp-toolkit/urlelicitation/mcpgo"
 	mcpserver "github.com/mark3labs/mcp-go/server"
@@ -32,7 +34,7 @@ func (s *Server) routes(mux *http.ServeMux, cfg Config, mcpSrv *mcpserver.MCPSer
 		mcpserver.WithAllowedHosts(cfg.Origins.AllowedHosts...),
 	}
 	if cfg.GitHub != nil {
-		options = append(options, urlelicitationmcpgo.CallerBoundLegacySessionOptions(s.oauth.runtime.SessionOwner, time.Hour)...)
+		options = append(options, urlelicitationmcpgo.CallerBoundLegacySessionOptions(handler.AuthorizationContextID, time.Hour)...)
 	} else {
 		options = append(options, mcpserver.WithStateLess(true))
 	}
