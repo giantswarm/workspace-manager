@@ -1328,7 +1328,7 @@ func TestSizing(t *testing.T) {
 		{Owner: "acme", Name: "old", SizeBytes: gib, DroppedAt: &dropped},
 	}}
 	items := []provider.Item{item("api", testNow, 10<<20), item("web", testNow, 2<<20)}
-	sessions := []v1alpha1.SessionDirectory{{Session: "s1", Size: ptr.To(q("512Mi"))}, {Session: "s2"}}
+	sessions := []v1alpha1.SessionDirectory{{SessionID: "s1", Size: ptr.To(q("512Mi"))}, {SessionID: "s2"}}
 	need := s.Need(manifest, items, sessions)
 	assert.Equal(t, 2*gib+gib+3*gib+512<<20, need, "api measured, old on the volume still, web estimated at 1.5 × 2 GiB, s1 measured")
 	assert.Equal(t, int64(3)*gib, s.Estimate(items[1]))
@@ -1375,7 +1375,7 @@ func TestNewDefaults(t *testing.T) {
 	f := newFixture(t, testClass)
 	c := New(Config{Dynamic: f.dyn, Core: f.core, Namespace: testNamespace})
 	assert.Equal(t, DefaultSizing, c.sizing)
-	assert.Equal(t, DefaultUnknownSessionCleanupAfter, c.unknownSessionCleanupAfter)
+	assert.Equal(t, DefaultUnknownSessionTTL, c.unknownSessionTTL)
 	assert.Equal(t, DefaultResync, c.resync)
 	assert.NotNil(t, c.jobs.Template, "the default Job template")
 }

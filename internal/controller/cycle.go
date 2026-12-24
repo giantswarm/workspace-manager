@@ -142,7 +142,7 @@ func (c *Controller) runCycle(ctx context.Context, ws *v1alpha1.Workspace, trigg
 	if err != nil {
 		return 0, err
 	}
-	need := c.sizing.Need(manifest, items, ws.Status.Sessions)
+	need := c.sizing.Need(manifest, items, ws.Status.SessionDirectories)
 	size := c.sizing.Size(need, ws.Spec.Sizing)
 	if provisioned {
 		if err := c.sizing.Exceeds(size); err != nil {
@@ -186,7 +186,7 @@ func (c *Controller) runCycle(ctx context.Context, ws *v1alpha1.Workspace, trigg
 			w.Status.ObservedGeneration = ws.Generation
 			w.Status.LastSync = &v1alpha1.LastSync{Time: metav1.NewTime(now), Result: v1alpha1.SyncNoChange, Trigger: trigger, Requests: requests}
 			w.Status.NeededSize, w.Status.VolumeSize = &needed, volumeSize
-			w.Status.StoredSize, w.Status.GrewFrom = storedSize(manifest, ws.Status.Sessions), grewFrom
+			w.Status.StoredSize, w.Status.GrewFrom = storedSize(manifest, ws.Status.SessionDirectories), grewFrom
 			w.Status.Manifest = ManifestName(ws)
 			setVolume(w, claim)
 			meta.SetStatusCondition(&w.Status.Conditions, claimed)
@@ -319,7 +319,7 @@ func (c *Controller) finish(ctx context.Context, ws *v1alpha1.Workspace) (bool, 
 		w.Status.LastSync = &last
 		if succeeded {
 			w.Status.Repositories = repositories
-			w.Status.Sessions = sessions
+			w.Status.SetSessionDirectories(sessions)
 			if cond := directoriesLeft(ws, sessions); cond != nil {
 				meta.SetStatusCondition(&w.Status.Conditions, *cond)
 			}
@@ -453,7 +453,7 @@ func (c *Controller) recordStored(ctx context.Context, ws *v1alpha1.Workspace) e
 	if err != nil {
 		return err
 	}
-	stored := storedSize(manifest, ws.Status.Sessions)
+	stored := storedSize(manifest, ws.Status.SessionDirectories)
 	return c.status.Update(ctx, ws.Name, func(w *v1alpha1.Workspace) bool {
 		if w.Status.StoredSize != nil {
 			return false

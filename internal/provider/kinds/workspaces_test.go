@@ -316,8 +316,14 @@ func TestWorkspaceTools(t *testing.T) {
 			PushedAt: time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC), SizeBytes: 3 << 20}, d.Mirrors[1])
 		assert.Equal(t, api.Storage{MirrorsBytes: 4 << 20, SessionsBytes: 180 << 20, NeededSize: "6Gi", VolumeSize: "10Gi"}, d.Storage)
 		require.Len(t, d.SessionDirectories, 1)
-		assert.Equal(t, "fix-flaky-test", d.SessionDirectories[0].Session)
-		require.NotNil(t, d.SessionDirectories[0].CleanupAfter)
+		assert.Equal(t, "fix-flaky-test", d.SessionDirectories[0].SessionID)
+		require.NotNil(t, d.SessionDirectories[0].CleanupTime)
+		raw, err := json.Marshal(d.SessionDirectories[0])
+		require.NoError(t, err)
+		var wire map[string]any
+		require.NoError(t, json.Unmarshal(raw, &wire))
+		assert.Equal(t, wire["sessionId"], wire["session"], "the deprecated name")
+		assert.Equal(t, wire["cleanupTime"], wire["cleanupAfter"], "the deprecated name")
 
 		list := ok[api.WorkspacesResult](t, f.call(t, f.member, "list_workspaces", map[string]any{"organization": "acme"}))
 		require.Len(t, list.Workspaces, 1)
@@ -445,9 +451,9 @@ func syncedWorkspace(t *testing.T) *unstructured.Unstructured {
 			Repositories: []string{"acme/repo-001", "acme/repo-002"},
 			NeededSize:   &need, VolumeSize: &size,
 			StoredSize: stored, GrewFrom: &grewFrom,
-			Volume:   &v1alpha1.VolumeRef{ClaimName: "workspace-synced"},
-			Manifest: "workspace-synced-manifest",
-			Sessions: []v1alpha1.SessionDirectory{{Session: "fix-flaky-test", Size: dir, CleanupAfter: &cleanup}},
+			Volume:             &v1alpha1.VolumeRef{ClaimName: "workspace-synced"},
+			Manifest:           "workspace-synced-manifest",
+			SessionDirectories: []v1alpha1.SessionDirectory{{SessionID: "fix-flaky-test", Size: dir, CleanupTime: &cleanup}},
 		},
 	}
 	obj, err := runtime.DefaultUnstructuredConverter.ToUnstructured(ws)

@@ -15,6 +15,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	k8stesting "k8s.io/client-go/testing"
@@ -98,7 +99,7 @@ func (f *fixture) withSessions(name string) (*sessions, *v1alpha1.Workspace) {
 
 	f.finishCycle(ws, testNow, directory("a", true), directory("b", true), directory("u", false))
 	ws = f.workspace(name)
-	require.Len(f.t, ws.Status.Sessions, 3)
+	require.Len(f.t, ws.Status.SessionDirectories, 3)
 	return s, ws
 }
 
@@ -185,8 +186,8 @@ func TestADeletedSessionsDirectoryGoesAtOnce(t *testing.T) {
 	require.NotNil(t, ws.Status.LastSync)
 	assert.Equal(t, v1alpha1.TriggerSessionDeleted, ws.Status.LastSync.Trigger)
 	assert.Equal(t, v1alpha1.SyncNoChange, ws.Status.LastSync.Result)
-	require.Len(t, ws.Status.Sessions, 1)
-	assert.Equal(t, "u", ws.Status.Sessions[0].Session)
+	require.Len(t, ws.Status.SessionDirectories, 1)
+	assert.Equal(t, "u", ws.Status.SessionDirectories[0].SessionID)
 	cond := syncedCondition(t, ws)
 	assert.Equal(t, metav1.ConditionTrue, cond.Status)
 	assert.Contains(t, cond.Message, "Sessions deleted in kagent")
@@ -257,8 +258,8 @@ func TestADirectoryGoesAtItsCleanupDate(t *testing.T) {
 	u.CleanupAfter = due
 	f.finishCycle(ws, f.clock(), u)
 	ws = f.workspace("platform")
-	require.Len(t, ws.Status.Sessions, 1)
-	require.NotNil(t, ws.Status.Sessions[0].CleanupAfter)
+	require.Len(t, ws.Status.SessionDirectories, 1)
+	require.NotNil(t, ws.Status.SessionDirectories[0].CleanupTime)
 	listings, jobs := f.listings.count(), len(f.jobs())
 
 	assert.Equal(t, 2*time.Hour, f.reconcile("platform"), "the controller wakes at the cleanup date")
@@ -393,7 +394,7 @@ func TestARequestRunsADeletingWorkspacesCycleNow(t *testing.T) {
 	assert.True(t, sel.Stopped)
 	assert.Empty(t, sel.Repositories)
 	require.NotNil(t, sel.Cleanup)
-	assert.Equal(t, int64(DefaultUnknownSessionCleanupAfter/time.Second), sel.Cleanup.AfterSeconds, "the window holds")
+	assert.Equal(t, int64(DefaultUnknownSessionTTL/time.Second), sel.Cleanup.AfterSeconds, "the window holds")
 	assert.True(t, sel.Cleanup.Deleted, "a directory whose Session kagent does not list goes at once")
 	f.finishCycle(ws, f.clock(), directory("u", false))
 	assert.Positive(t, f.reconcile("platform"))
@@ -464,6 +465,39 @@ func TestADeletedSessionRunsADeletingWorkspacesCycle(t *testing.T) {
 	assert.NotContains(t, f.workspace("platform").Finalizers, v1alpha1.FinalizerVolume, "the finalizer is removed")
 }
 
+// TestADeprecatedStatusKeepsTheVolume: a deleting workspace whose status
+// lists its directories only under the deprecated status.sessions keeps its
+// claim, and its next status update fills status.sessionDirectories.
+func TestADeprecatedStatusKeepsTheVolume(t *testing.T) {
+	f := newFixture(t, testClass, workspaceNamed("platform"))
+	_, ws := f.withSessions("platform")
+	res := f.dyn.Resource(v1alpha1.WorkspaceResource).Namespace(testNamespace)
+	ws.DeletionTimestamp = &metav1.Time{Time: f.clock()}
+	_, err := res.Update(t.Context(), toUnstructured(t, ws), metav1.UpdateOptions{})
+	require.NoError(t, err)
+	f.reconcile("platform")
+	f.finishCycle(f.workspace("platform"), f.clock(), directory("a", true))
+
+	u, err := res.Get(t.Context(), "platform", metav1.GetOptions{})
+	require.NoError(t, err)
+	unstructured.RemoveNestedField(u.Object, "status", "sessionDirectories")
+	_, err = res.Update(t.Context(), u, metav1.UpdateOptions{})
+	require.NoError(t, err)
+
+	f.reconcile("platform")
+	assert.Len(t, f.claims(), 1, "a's directory is still on the volume")
+	assert.Contains(t, f.workspace("platform").Finalizers, v1alpha1.FinalizerVolume)
+
+	f.requestSync("platform")
+	f.reconcile("platform")
+	u, err = res.Get(t.Context(), "platform", metav1.GetOptions{})
+	require.NoError(t, err)
+	dirs, _, err := unstructured.NestedSlice(u.Object, "status", "sessionDirectories")
+	require.NoError(t, err)
+	require.Len(t, dirs, 1)
+	assert.Equal(t, "a", dirs[0].(map[string]any)["sessionId"])
+}
+
 // TestADeletingWorkspaceStartsOneDeletionJob: where the status names no Job
 // (a CRD that prunes status.activeSync), a deleting workspace's every event
 // would start one more deletion Job, since no cycle's end is ever recorded;
@@ -505,7 +539,7 @@ func TestADirectoryLeftWithAnErrorIsReportedAndWaits(t *testing.T) {
 	assert.Nil(t, directoriesLeft(ws, sessions[:1]))
 
 	c := &Controller{resync: time.Hour}
-	ws.Status.Sessions = sessions
+	ws.Status.SessionDirectories = sessions
 	last := due.Add(time.Minute)
 	assert.Equal(t, last.Add(DeletionRecheck), c.nextDeletionCycle(ws, last), "the stuck directory's past date does not wake the cycle")
 	sessions[1].Error = ""

@@ -49,7 +49,7 @@ func (c *Controller) cleanup(ctx context.Context, ws *v1alpha1.Workspace) (*mirr
 		c.log.Warn("session directories not cleaned up: kagent's listing failed", "workspace", ws.Name, "error", err)
 		return nil, sessionsCleanedUp(ws, metav1.ConditionFalse, v1alpha1.ReasonKagentUnavailable, "no session directory is cleaned up: "+err.Error()), nil
 	}
-	out := &mirror.Cleanup{AfterSeconds: int64(c.unknownSessionCleanupAfter / time.Second), Sessions: map[string]mirror.Session{}}
+	out := &mirror.Cleanup{AfterSeconds: int64(c.unknownSessionTTL / time.Second), Sessions: map[string]mirror.Session{}}
 	for _, s := range sessions {
 		if s.Driver != ref.Driver || s.Handle != ref.Handle {
 			continue
@@ -79,7 +79,7 @@ func (c *Controller) housekeep(ctx context.Context, ws *v1alpha1.Workspace, now 
 	if at := c.cleanupAt(ws); !at.IsZero() && !at.After(now) {
 		trigger = v1alpha1.TriggerCleanup
 	}
-	if slices.ContainsFunc(ws.Status.Sessions, known) {
+	if slices.ContainsFunc(ws.Status.SessionDirectories, known) {
 		if next == 0 || c.sessionPoll < next {
 			next = c.sessionPoll
 		}
@@ -146,9 +146,9 @@ func (c *Controller) cleanupAt(ws *v1alpha1.Workspace) time.Time {
 		return time.Time{}
 	}
 	var at time.Time
-	for _, d := range ws.Status.Sessions {
-		if d.Error == "" && d.CleanupAfter != nil && (at.IsZero() || d.CleanupAfter.Time.Before(at)) {
-			at = d.CleanupAfter.Time
+	for _, d := range ws.Status.SessionDirectories {
+		if d.Error == "" && d.CleanupTime != nil && (at.IsZero() || d.CleanupTime.Time.Before(at)) {
+			at = d.CleanupTime.Time
 		}
 	}
 	if last := ws.Status.LastSync; !at.IsZero() && last != nil && last.Trigger == v1alpha1.TriggerCleanup {
@@ -163,9 +163,9 @@ func (c *Controller) cleanupAt(ws *v1alpha1.Workspace) time.Time {
 // kagent listed at the last sync and no longer lists.
 func goneSessions[V any](ws *v1alpha1.Workspace, listed map[string]V) []string {
 	var gone []string
-	for _, d := range ws.Status.Sessions {
-		if _, ok := listed[d.Session]; known(d) && !ok {
-			gone = append(gone, d.Session)
+	for _, d := range ws.Status.SessionDirectories {
+		if _, ok := listed[d.SessionID]; known(d) && !ok {
+			gone = append(gone, d.SessionID)
 		}
 	}
 	return gone
@@ -206,7 +206,7 @@ func (l *listedSessions) get(ctx context.Context, sessions Sessions, now time.Ti
 // Job: session directories to clean up or measure, or a dropped mirror that
 // may be deleted.
 func housekeeping(ws *v1alpha1.Workspace, manifest *mirror.Manifest, cleanup *mirror.Cleanup) bool {
-	if len(ws.Status.Sessions) > 0 || (cleanup != nil && len(cleanup.Sessions) > 0) {
+	if len(ws.Status.SessionDirectories) > 0 || (cleanup != nil && len(cleanup.Sessions) > 0) {
 		return true
 	}
 	if manifest != nil {
@@ -229,10 +229,10 @@ func sessionDirectories(m *mirror.Manifest) []v1alpha1.SessionDirectory {
 	}
 	out := make([]v1alpha1.SessionDirectory, 0, len(m.Sessions))
 	for _, d := range m.Sessions {
-		sd := v1alpha1.SessionDirectory{Session: d.Session, Name: d.Name, Creator: d.Creator, Unknown: !d.Known,
+		sd := v1alpha1.SessionDirectory{SessionID: d.Session, Name: d.Name, Creator: d.Creator, Unknown: !d.Known,
 			Size: resource.NewQuantity(d.SizeBytes, resource.BinarySI)}
 		if !d.CleanupAfter.IsZero() {
-			sd.CleanupAfter = &metav1.Time{Time: d.CleanupAfter}
+			sd.CleanupTime = &metav1.Time{Time: d.CleanupAfter}
 		}
 		sd.Error = d.Error
 		out = append(out, sd)
@@ -271,7 +271,7 @@ func (c *Controller) reconcileDeleted(ctx context.Context, ws *v1alpha1.Workspac
 	}
 	last := ws.Status.LastSync
 	cleaned := last != nil && last.Trigger == v1alpha1.TriggerDeletion && last.Result != v1alpha1.SyncFailed
-	if claim == nil || (cleaned && len(ws.Status.Sessions) == 0) {
+	if claim == nil || (cleaned && len(ws.Status.SessionDirectories) == 0) {
 		if claim != nil {
 			if err := c.volumes.Delete(ctx, claim); err != nil {
 				return 0, err
@@ -305,7 +305,7 @@ func (c *Controller) reconcileDeleted(ctx context.Context, ws *v1alpha1.Workspac
 			"requests", requests)
 	}
 
-	log.Info("deletion cycle starting", "sessionDirectories", len(ws.Status.Sessions))
+	log.Info("deletion cycle starting", "sessionDirectories", len(ws.Status.SessionDirectories))
 	cleanup, cond, err := c.cleanup(ctx, ws)
 	if err != nil {
 		return 0, err
@@ -326,7 +326,7 @@ func (c *Controller) reconcileDeleted(ctx context.Context, ws *v1alpha1.Workspac
 		w.Status.ActiveSync = &v1alpha1.ActiveSync{Job: job.Name, StartedAt: metav1.NewTime(now), Trigger: v1alpha1.TriggerDeletion, CleanupOnly: true, Requests: requests}
 		meta.SetStatusCondition(&w.Status.Conditions, cond)
 		meta.SetStatusCondition(&w.Status.Conditions, synced(ws, metav1.ConditionFalse, v1alpha1.ReasonDeleting,
-			fmt.Sprintf("the workspace is deleted: its sync stopped, and sync job %s cleans up its %d session directories", job.Name, len(ws.Status.Sessions))))
+			fmt.Sprintf("the workspace is deleted: its sync stopped, and sync job %s cleans up its %d session directories", job.Name, len(ws.Status.SessionDirectories))))
 		return true
 	}); err != nil || !requested {
 		return 0, err
@@ -340,7 +340,7 @@ func (c *Controller) reconcileDeleted(ctx context.Context, ws *v1alpha1.Workspac
 // poll interval while a kept directory's Session is listed, or wait when that
 // comes first. A directory kagent never knew waits for wait.
 func (c *Controller) sessionGone(ctx context.Context, ws *v1alpha1.Workspace, now time.Time, wait time.Duration) (time.Duration, []string) {
-	if c.sessions == nil || !slices.ContainsFunc(ws.Status.Sessions, known) {
+	if c.sessions == nil || !slices.ContainsFunc(ws.Status.SessionDirectories, known) {
 		return wait, nil
 	}
 	wait = min(wait, c.sessionPoll)
@@ -358,9 +358,9 @@ func (c *Controller) sessionGone(ctx context.Context, ws *v1alpha1.Workspace, no
 // recheck.
 func (c *Controller) nextDeletionCycle(ws *v1alpha1.Workspace, last time.Time) time.Time {
 	at := last.Add(DeletionRecheck)
-	for _, d := range ws.Status.Sessions {
-		if d.Error == "" && d.CleanupAfter != nil && d.CleanupAfter.Time.Before(at) {
-			at = d.CleanupAfter.Time
+	for _, d := range ws.Status.SessionDirectories {
+		if d.Error == "" && d.CleanupTime != nil && d.CleanupTime.Time.Before(at) {
+			at = d.CleanupTime.Time
 		}
 	}
 	return at
@@ -405,7 +405,7 @@ func directoriesLeft(ws *v1alpha1.Workspace, sessions []v1alpha1.SessionDirector
 	var left []string
 	for _, d := range sessions {
 		if d.Error != "" {
-			left = append(left, d.Session+": "+d.Error)
+			left = append(left, d.SessionID+": "+d.Error)
 		}
 	}
 	if len(left) == 0 {

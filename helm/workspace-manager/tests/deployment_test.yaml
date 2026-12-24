@@ -22,7 +22,7 @@ tests:
             - --namespace=kagent
             - --sync-cycle=10m
             - --sync-refresh-after=1h
-            - --sessions-unknown-cleanup-after=336h
+            - --sessions-unknown-ttl=336h
             - --sessions-poll=30s
             - --sizing-factor=1.5
             - --sizing-headroom=4Gi

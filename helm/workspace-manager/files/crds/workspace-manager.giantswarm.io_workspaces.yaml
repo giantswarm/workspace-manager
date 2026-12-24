@@ -386,15 +386,16 @@ spec:
                   type: string
                 type: array
                 x-kubernetes-list-type: set
-              sessions:
-                description: Sessions are the session directories on the volume.
+              sessionDirectories:
+                description: SessionDirectories are the session directories on the
+                  volume.
                 items:
                   description: SessionDirectory is one Session's directory on the
                     volume.
                   properties:
-                    cleanupAfter:
+                    cleanupTime:
                       description: |-
-                        CleanupAfter is when a directory whose Session kagent does not list is
+                        CleanupTime is when a directory whose Session kagent does not list is
                         deleted: the cleanup window (14 days by default) after a sync first
                         found it. A listed Session's directory has none: it stays while kagent
                         lists the Session, and goes at once, within the manager's session poll,
@@ -412,8 +413,9 @@ spec:
                     name:
                       description: Name is the Session's display name in kagent.
                       type: string
-                    session:
-                      description: Session is the Session's id, the directory's name.
+                    sessionId:
+                      description: SessionID is the Session's id, the directory's
+                        name.
                       type: string
                     size:
                       anyOf:
@@ -426,6 +428,44 @@ spec:
                       description: |-
                         Unknown is true for a directory whose Session kagent does not list:
                         it goes after the cleanup window from when a sync first found it.
+                      type: boolean
+                  required:
+                  - sessionId
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - sessionId
+                x-kubernetes-list-type: map
+              sessions:
+                description: |-
+                  Sessions mirrors SessionDirectories under its former field names.
+
+                  Deprecated: read sessionDirectories.
+                items:
+                  description: |-
+                    DeprecatedSessionDirectory is a SessionDirectory under its former field
+                    names.
+                  properties:
+                    cleanupAfter:
+                      description: CleanupAfter is sessionDirectories[].cleanupTime.
+                      format: date-time
+                      type: string
+                    creator:
+                      type: string
+                    error:
+                      type: string
+                    name:
+                      type: string
+                    session:
+                      description: Session is sessionDirectories[].sessionId.
+                      type: string
+                    size:
+                      anyOf:
+                      - type: integer
+                      - type: string
+                      pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                      x-kubernetes-int-or-string: true
+                    unknown:
                       type: boolean
                   required:
                   - session

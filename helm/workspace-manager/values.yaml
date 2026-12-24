@@ -169,8 +169,8 @@ sessions:
   # Session, and goes at once when the Session is deleted in kagent (see
   # `poll`). The sync Job cleans up, from the Sessions kagent lists
   # (`kagent.address`). Passed to `serve` as its
-  # `sessions-unknown-cleanup-after` flag.
-  unknownCleanupAfter: 336h
+  # `sessions-unknown-ttl` flag.
+  unknownTtl: 336h
   # -- How often the manager lists kagent's Sessions for one deleted since the
   # last sync, a Go duration: its directory then goes at once, in a sync Job
   # that fetches nothing. One listing serves every workspace; only a

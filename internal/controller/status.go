@@ -59,5 +59,6 @@ func fromUnstructured(u *unstructured.Unstructured) (*v1alpha1.Workspace, error)
 	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, ws); err != nil {
 		return nil, fmt.Errorf("workspace %q: %w", u.GetName(), err)
 	}
+	ws.Status.AdoptDeprecatedSessions()
 	return ws, nil
 }
