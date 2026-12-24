@@ -9,12 +9,16 @@ renames each `Next` to its version.
 
 ## Next — kagent 2.0, and a directory lives as long as its Session
 
-The manager lists Sessions on `kagent.api.v1`, which only kagent 2.0 serves.
+The manager lists Sessions on `kagent.api.v1` and matches them to a workspace
+by their volume. Only Giant Swarm's kagent 2.0 (giantswarm/kagent-upstream)
+serves both.
 
-- **Upgrade together with kagent 2.0.** Against kagent 1.x every listing
-  fails: no session directory is deleted, `SessionsCleanedUp` reads
+- **Upgrade together with kagent 2.0.** Against Giant Swarm's kagent 1.x every
+  listing fails: no session directory is deleted, `SessionsCleanedUp` reads
   `KagentUnavailable`, and a deleted workspace keeps its volume until kagent
   2.0 answers.
+- **Never point it at an upstream kagent.** Its Sessions name no volume, so
+  the directories of live Sessions would count as deleted ones and go.
 - **Check kagent's idle TTL.** A listed Session's directory no longer goes a
   window after its last turn; it stays until kagent deletes the Session.
   `config.sessions.idleTtl` in kagent's chart is now the only limit, and `0s`

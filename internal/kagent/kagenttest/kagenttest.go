@@ -5,6 +5,7 @@ package kagenttest
 
 import (
 	"context"
+	"crypto/tls"
 	"net"
 	"slices"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
@@ -24,7 +26,7 @@ import (
 type Server struct {
 	apiv1.UnimplementedSessionServiceServer
 
-	// Target is the grpc:// address it listens on.
+	// Target is the grpc:// or grpcs:// address it listens on.
 	Target string
 	// PageSize is how many Sessions one page holds; zero is 2, so a test
 	// walks several pages.
@@ -39,12 +41,23 @@ type Server struct {
 // New starts a fake controller on a loopback port, stopped with the test.
 func New(t *testing.T) *Server {
 	t.Helper()
+	return serve(t, kagent.SchemePlaintext)
+}
+
+// NewTLS is New serving cert over TLS.
+func NewTLS(t *testing.T, cert tls.Certificate) *Server {
+	t.Helper()
+	return serve(t, kagent.SchemeTLS, grpc.Creds(credentials.NewServerTLSFromCert(&cert)))
+}
+
+func serve(t *testing.T, scheme string, opts ...grpc.ServerOption) *Server {
+	t.Helper()
 	lis, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("kagenttest: listen: %v", err)
 	}
-	s := &Server{Target: "grpc://" + lis.Addr().String(), sessions: map[string]kagent.Session{}}
-	srv := grpc.NewServer()
+	s := &Server{Target: scheme + "://" + lis.Addr().String(), sessions: map[string]kagent.Session{}}
+	srv := grpc.NewServer(opts...)
 	apiv1.RegisterSessionServiceServer(srv, s)
 	go func() { _ = srv.Serve(lis) }()
 	t.Cleanup(srv.Stop)

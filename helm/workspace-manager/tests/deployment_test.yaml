@@ -424,6 +424,65 @@ tests:
                     expirationSeconds: 3600
                     path: token
 
+  - it: verifies kagent's certificate with a ClusterTrustBundle
+    set:
+      kagent:
+        address: grpcs://kagent-controller.kagent.svc:8444
+        certificateAuthority:
+          clusterTrustBundle:
+            signerName: servicedns.podcert.ate.dev/identity
+            labelSelector:
+              matchLabels:
+                podcert.ate.dev/canarying: live
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --kagent-ca-file=/etc/workspace-manager/kagent-ca/ca.crt
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: kagent-ca
+            mountPath: /etc/workspace-manager/kagent-ca
+            readOnly: true
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: kagent-ca
+            projected:
+              sources:
+                - clusterTrustBundle:
+                    signerName: servicedns.podcert.ate.dev/identity
+                    labelSelector:
+                      matchLabels:
+                        podcert.ate.dev/canarying: live
+                    path: ca.crt
+
+  - it: refuses a ClusterTrustBundle by both name and signer
+    set:
+      kagent:
+        address: grpcs://kagent-controller.kagent.svc:8444
+        certificateAuthority:
+          clusterTrustBundle:
+            name: kagent
+            signerName: servicedns.podcert.ate.dev/identity
+    asserts:
+      - failedTemplate:
+          errorMessage: kagent.certificateAuthority.clusterTrustBundle takes a name or a signerName, not both
+
+  - it: mounts no kagent CA without a ClusterTrustBundle
+    set:
+      kagent:
+        address: grpcs://kagent.example.com
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].args
+          content: --kagent-ca-file=/etc/workspace-manager/kagent-ca/ca.crt
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: kagent-ca
+          any: true
+
   - it: mounts no kagent token without kagent
     asserts:
       - notContains:

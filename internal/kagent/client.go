@@ -92,16 +92,26 @@ func ParseTarget(target string) (hostPort string, useTLS bool, err error) {
 
 // Dial builds a Client for target that authenticates every call with the
 // token in tokenFile, read anew per call since a projected token rotates;
-// an empty tokenFile sends none. The connection is established lazily on the
-// first call.
-func Dial(target, tokenFile string) (*Client, error) {
+// an empty tokenFile sends none. A grpcs target's certificate is verified with
+// the PEM CA bundle in caFile alone, or with the system's roots when it is
+// empty. The connection is established lazily on the first call.
+func Dial(target, tokenFile, caFile string) (*Client, error) {
 	hostPort, useTLS, err := ParseTarget(target)
 	if err != nil {
 		return nil, err
 	}
 	creds := insecure.NewCredentials()
-	if useTLS {
+	switch {
+	case useTLS && caFile != "":
+		// An unusable bundle fails the start, not the first listing.
+		if _, err := caCredentials(caFile); err != nil {
+			return nil, err
+		}
+		creds = &reloadingCA{TransportCredentials: credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12}), file: caFile}
+	case useTLS:
 		creds = credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12})
+	case caFile != "":
+		return nil, fmt.Errorf("kagent target %q is plaintext: a CA file needs %s://", target, SchemeTLS)
 	}
 	conn, err := grpc.NewClient(hostPort,
 		grpc.WithTransportCredentials(creds),
