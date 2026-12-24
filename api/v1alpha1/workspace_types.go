@@ -250,11 +250,19 @@ type WorkspaceStatus struct {
 	// +optional
 	Manifest string `json:"manifest,omitempty"`
 
-	// Sessions are the session directories on the volume.
+	// SessionDirectories are the session directories on the volume.
+	// +listType=map
+	// +listMapKey=sessionId
+	// +optional
+	SessionDirectories []SessionDirectory `json:"sessionDirectories,omitempty"`
+
+	// Sessions mirrors SessionDirectories under its former field names.
+	//
+	// Deprecated: read sessionDirectories.
 	// +listType=map
 	// +listMapKey=session
 	// +optional
-	Sessions []SessionDirectory `json:"sessions,omitempty"`
+	Sessions []DeprecatedSessionDirectory `json:"sessions,omitempty"`
 }
 
 // LastSync is a sync cycle's outcome.
@@ -312,8 +320,8 @@ type VolumeRef struct {
 
 // SessionDirectory is one Session's directory on the volume.
 type SessionDirectory struct {
-	// Session is the Session's id, the directory's name.
-	Session string `json:"session"`
+	// SessionID is the Session's id, the directory's name.
+	SessionID string `json:"sessionId"`
 	// Name is the Session's display name in kagent.
 	// +optional
 	Name string `json:"name,omitempty"`
@@ -327,17 +335,59 @@ type SessionDirectory struct {
 	// Size measured at the last sync.
 	// +optional
 	Size *resource.Quantity `json:"size,omitempty"`
-	// CleanupAfter is when a directory whose Session kagent does not list is
+	// CleanupTime is when a directory whose Session kagent does not list is
 	// deleted: the cleanup window (14 days by default) after a sync first
 	// found it. A listed Session's directory has none: it stays while kagent
 	// lists the Session, and goes at once, within the manager's session poll,
 	// once the Session is deleted in kagent.
 	// +optional
-	CleanupAfter *metav1.Time `json:"cleanupAfter,omitempty"`
+	CleanupTime *metav1.Time `json:"cleanupTime,omitempty"`
 	// Error is why the last sync could neither measure nor delete the
 	// directory: it stays, with the size measured before.
 	// +optional
 	Error string `json:"error,omitempty"`
+}
+
+// DeprecatedSessionDirectory is a SessionDirectory under its former field
+// names.
+type DeprecatedSessionDirectory struct {
+	// Session is sessionDirectories[].sessionId.
+	Session string `json:"session"`
+	// +optional
+	Name string `json:"name,omitempty"`
+	// +optional
+	Creator string `json:"creator,omitempty"`
+	// +optional
+	Unknown bool `json:"unknown,omitempty"`
+	// +optional
+	Size *resource.Quantity `json:"size,omitempty"`
+	// CleanupAfter is sessionDirectories[].cleanupTime.
+	// +optional
+	CleanupAfter *metav1.Time `json:"cleanupAfter,omitempty"`
+	// +optional
+	Error string `json:"error,omitempty"`
+}
+
+// SetSessionDirectories records the session directories, under the deprecated
+// field too.
+func (s *WorkspaceStatus) SetSessionDirectories(dirs []SessionDirectory) {
+	s.SessionDirectories, s.Sessions = dirs, nil
+	for _, d := range dirs {
+		s.Sessions = append(s.Sessions, DeprecatedSessionDirectory{Session: d.SessionID, Name: d.Name, Creator: d.Creator,
+			Unknown: d.Unknown, Size: d.Size, CleanupAfter: d.CleanupTime, Error: d.Error})
+	}
+}
+
+// AdoptDeprecatedSessions fills SessionDirectories from a status that only
+// has the deprecated field, so that its directories are never taken for gone.
+func (s *WorkspaceStatus) AdoptDeprecatedSessions() {
+	if len(s.SessionDirectories) > 0 {
+		return
+	}
+	for _, d := range s.Sessions {
+		s.SessionDirectories = append(s.SessionDirectories, SessionDirectory{SessionID: d.Session, Name: d.Name, Creator: d.Creator,
+			Unknown: d.Unknown, Size: d.Size, CleanupTime: d.CleanupAfter, Error: d.Error})
+	}
 }
 
 // WorkspaceList is a list of Workspaces.

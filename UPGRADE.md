@@ -24,12 +24,20 @@ The manager lists Sessions on `kagent.api.v1`, which only kagent 2.0 serves.
 
   | Old | New |
   |---|---|
-  | `sessions.cleanupAfter` | `sessions.unknownCleanupAfter` |
-  | `--sessions-cleanup-after` | `--sessions-unknown-cleanup-after` |
-  | `WORKSPACE_MANAGER_SESSIONS_CLEANUP_AFTER` | `WORKSPACE_MANAGER_SESSIONS_UNKNOWN_CLEANUP_AFTER` |
+  | `sessions.cleanupAfter` | `sessions.unknownTtl` |
+  | `--sessions-cleanup-after` | `--sessions-unknown-ttl` |
+  | `WORKSPACE_MANAGER_SESSIONS_CLEANUP_AFTER` | `WORKSPACE_MANAGER_SESSIONS_UNKNOWN_TTL` |
 
 - **`lastTurn` is gone** from `status.sessions[]` and from `get_workspace`'s
-  `sessionDirectories`. `cleanupAfter` is set only with `unknown: true`.
+  `sessionDirectories`. `cleanupTime` is set only with `unknown: true`.
+- **Read the new field names.** The old ones are still written, and go in a
+  later release.
+
+  | Where | Old | New |
+  |---|---|---|
+  | Workspace | `status.sessions[]` | `status.sessionDirectories[]` |
+  | Workspace, `get_workspace` | `session` | `sessionId` |
+  | Workspace, `get_workspace` | `cleanupAfter` | `cleanupTime` |
 
 ## Next — the GitHub callback takes the provider name
 

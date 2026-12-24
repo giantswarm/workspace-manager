@@ -212,17 +212,25 @@ type Storage struct {
 
 // SessionDirectory is one Session's directory on the volume.
 type SessionDirectory struct {
-	// Session is the Session's id; Name and Creator are kagent's.
-	Session string `json:"session"`
+	// SessionID is the Session's id; Name and Creator are kagent's.
+	SessionID string `json:"sessionId"`
+	// Session is SessionID under its former name.
+	//
+	// Deprecated: read sessionId.
+	Session string `json:"session" jsonschema:"Deprecated: read sessionId"`
 	Name    string `json:"name,omitempty"`
 	Creator string `json:"creator,omitempty"`
 	// Unknown marks a directory whose Session kagent does not list: it goes
 	// after the cleanup window from when a sync first found it.
 	Unknown   bool  `json:"unknown,omitempty"`
 	SizeBytes int64 `json:"sizeBytes"`
-	// CleanupAfter is when a directory whose Session kagent does not list is
+	// CleanupTime is when a directory whose Session kagent does not list is
 	// deleted; absent for a listed Session's.
-	CleanupAfter *time.Time `json:"cleanupAfter,omitempty"`
+	CleanupTime *time.Time `json:"cleanupTime,omitempty"`
+	// CleanupAfter is CleanupTime under its former name.
+	//
+	// Deprecated: read cleanupTime.
+	CleanupAfter *time.Time `json:"cleanupAfter,omitempty" jsonschema:"Deprecated: read cleanupTime"`
 	// Error is why the last sync could neither measure nor delete it.
 	Error string `json:"error,omitempty"`
 }
@@ -407,8 +415,8 @@ func addWorkspaceTools(s *mcpserver.MCPServer, t *workspaceTools) {
 			return toolError("delete workspace", err), nil
 		}
 		res := DeleteResult{Workspace: name, Sessions: []string{}, AlreadyDeleting: ws.DeletionTimestamp != nil}
-		for _, s := range ws.Status.Sessions {
-			res.Sessions = append(res.Sessions, s.Session)
+		for _, s := range ws.Status.SessionDirectories {
+			res.Sessions = append(res.Sessions, s.SessionID)
 		}
 		text := fmt.Sprintf("Deleted workspace %s: its sync stops and no new Session starts on it.", name)
 		if res.AlreadyDeleting {
@@ -477,7 +485,7 @@ func (t *workspaceTools) view(ctx context.Context, ws *v1alpha1.Workspace) (Work
 		NeededSize:      quantity(ws.Status.NeededSize),
 		VolumeSize:      quantity(ws.Status.VolumeSize),
 		GrewFrom:        quantity(ws.Status.GrewFrom),
-		Sessions:        len(ws.Status.Sessions),
+		Sessions:        len(ws.Status.SessionDirectories),
 	}
 	if w.Sources == nil {
 		w.Sources = []v1alpha1.Source{}
@@ -530,14 +538,14 @@ func (t *workspaceTools) detail(ctx context.Context, ws *v1alpha1.Workspace) (*W
 			d.Storage.MirrorsBytes += e.SizeBytes
 		}
 	}
-	for _, s := range ws.Status.Sessions {
-		sd := SessionDirectory{Session: s.Session, Name: s.Name, Creator: s.Creator, Unknown: s.Unknown, Error: s.Error}
+	for _, s := range ws.Status.SessionDirectories {
+		sd := SessionDirectory{SessionID: s.SessionID, Session: s.SessionID, Name: s.Name, Creator: s.Creator, Unknown: s.Unknown, Error: s.Error}
 		if s.Size != nil {
 			sd.SizeBytes = s.Size.Value()
 		}
-		if s.CleanupAfter != nil {
-			at := s.CleanupAfter.UTC()
-			sd.CleanupAfter = &at
+		if s.CleanupTime != nil {
+			at := s.CleanupTime.UTC()
+			sd.CleanupTime, sd.CleanupAfter = &at, &at
 		}
 		d.SessionDirectories = append(d.SessionDirectories, sd)
 		d.Storage.SessionsBytes += sd.SizeBytes

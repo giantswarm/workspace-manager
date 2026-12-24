@@ -198,7 +198,7 @@ get_workspace" (nothing is written).
 | Tool | Input | Result |
 |---|---|---|
 | `list_workspaces` | `organization` (optional, a member's) | `workspaces`: each workspace's view (below); `organizations`: every Organization the caller is a member of, sorted, with or without a workspace and whatever the filter, where the caller may create one |
-| `get_workspace` | `workspace` | `workspace` (the view); `mirrors`: the last sync's repositories (`provider`, `repository`, `defaultBranch`, `head`, `pushedAt`, measured `sizeBytes`, `droppedAt`); `storage` (`mirrorsBytes`, `sessionsBytes`, `neededSize`, `volumeSize`); `sessionDirectories` (`session`, `name`, `creator`, `unknown`, `sizeBytes`, `cleanupAfter`) |
+| `get_workspace` | `workspace` | `workspace` (the view); `mirrors`: the last sync's repositories (`provider`, `repository`, `defaultBranch`, `head`, `pushedAt`, measured `sizeBytes`, `droppedAt`); `storage` (`mirrorsBytes`, `sessionsBytes`, `neededSize`, `volumeSize`); `sessionDirectories` (`sessionId`, `name`, `creator`, `unknown`, `sizeBytes`, `cleanupTime`; `session` and `cleanupAfter` are their deprecated names) |
 | `create_workspace` | `name`, `organization`, `sources`, `sizing` (`headroom`, `minimum` as quantities) | the view |
 | `update_workspace` | `name`, `sources` (replaced), `sizing` (replaced when given, kept otherwise; `sizing: {}` clears it), `etag` (optional: refused when the workspace's spec changed since; a status update does not count), `resourceVersion` (optional, replaced by `etag` and to be removed: refused when the workspace changed since; ignored when `etag` is given) | the view |
 | `delete_workspace` | `workspace` | `workspace`, `sessions`: the Sessions with a directory on the volume; `alreadyDeleting` when the workspace was being deleted, which runs its deletion cycle now |
@@ -331,8 +331,8 @@ Sessions kagent lists:
   `kagent.address`), as its own ServiceAccount with a projected token for
   kagent's audience (`--kagent-token-file`), keeps those whose workspace
   volume is this workspace's (by CSI driver and handle) and hands them, with
-  the window `--sessions-unknown-cleanup-after` (the chart's
-  `sessions.unknownCleanupAfter`, 336h), to the Job in its selection.
+  the window `--sessions-unknown-ttl` (the chart's
+  `sessions.unknownTtl`, 336h), to the Job in its selection.
 - **What goes when.** A directory stays as long as kagent lists its
   Session, however long ago its last turn was: kagent alone decides how long
   an idle Session lives (`config.sessions.idleTtl` in its chart). With `0s`
@@ -354,7 +354,7 @@ Sessions kagent lists:
   unreachable, the Job failed, the manager restarted).
 - **The cleanup date.** A live workspace's directory whose Session kagent
   does not know goes at its own cleanup date
-  (`status.sessions[].cleanupAfter`; a listed Session's directory has
+  (`status.sessionDirectories[].cleanupTime`; a listed Session's directory has
   none), never waiting for a sync: the controller wakes at the earliest
   date and starts a cleanup-only Job (trigger `cleanup`, the result
   `Succeeded` with what it removed, `NoChange` when nothing), which lists
@@ -382,7 +382,7 @@ Sessions kagent lists:
   the sync's, mode `2775`, so the fsGroup lets an owner's container rename
   its directory aside. A directory owned by root, or one the sync or its
   owner can neither measure nor delete, stays with the reason
-  (`status.sessions[].error`, `SessionsCleanedUp` with `DirectoriesLeft`)
+  (`status.sessionDirectories[].error`, `SessionsCleanedUp` with `DirectoriesLeft`)
   and never fails the cycle; it waits for the next cycle, on a deleted
   workspace a day after the last.
 - **Dropped mirrors.** After the cleanup, a mirror the sync marked dropped
@@ -393,7 +393,7 @@ Sessions kagent lists:
 - **Inventory.** The manifest records each directory left (`sessions`: its
   Session's id, name and creator, the size measured by this sync, the
   cleanup date of a directory whose Session kagent does not know), and the
-  status lists them (`status.sessions`), which
+  status lists them (`status.sessionDirectories`), which
   `get_workspace` shows and the volume's sizing counts.
 - **A deleted workspace.** The Workspace carries the finalizer
   `workspace-manager.giantswarm.io/volume`. Once deleted, its sync stops and

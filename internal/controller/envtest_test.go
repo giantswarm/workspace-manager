@@ -82,11 +82,11 @@ func newCleanupLab(t *testing.T) *cleanupLab {
 	t.Cleanup(func() { _ = sessions.Close() })
 	l.c = New(Config{
 		Dynamic: dyn, Core: core, Namespace: testNamespace, StorageClass: testClass, Resync: 10 * time.Minute,
-		UnknownSessionCleanupAfter: labWindow,
-		Sessions:                   sessions,
-		Listings:                   &listings{items: map[string][]provider.Item{}},
-		Instances:                  []provider.Instance{{Name: testProvider, KindName: "stub", Kind: stubKind{}}},
-		SyncServiceAccount:         "workspace-manager-sync", SyncImage: "gsoci.azurecr.io/giantswarm/workspace-manager:test",
+		UnknownSessionTTL:  labWindow,
+		Sessions:           sessions,
+		Listings:           &listings{items: map[string][]provider.Item{}},
+		Instances:          []provider.Instance{{Name: testProvider, KindName: "stub", Kind: stubKind{}}},
+		SyncServiceAccount: "workspace-manager-sync", SyncImage: "gsoci.azurecr.io/giantswarm/workspace-manager:test",
 		Now:    l.clock,
 		Logger: slog.New(slog.NewTextHandler(l.logs, nil)),
 	})
@@ -172,8 +172,8 @@ func (l *cleanupLab) sessionDir(id string, size int) string {
 
 func (l *cleanupLab) inventory() map[string]v1alpha1.SessionDirectory {
 	out := map[string]v1alpha1.SessionDirectory{}
-	for _, d := range l.workspace().Status.Sessions {
-		out[d.Session] = d
+	for _, d := range l.workspace().Status.SessionDirectories {
+		out[d.SessionID] = d
 	}
 	return out
 }
@@ -274,7 +274,7 @@ func TestSessionDirectoriesAreCleanedUp(t *testing.T) {
 	require.Equal(t, "Fix the flaky test", fix.Name)
 	require.Equal(t, "you@example.com", fix.Creator)
 	require.False(t, fix.Unknown)
-	require.Nil(t, fix.CleanupAfter, "a listed Session's directory has no cleanup date")
+	require.Nil(t, fix.CleanupTime, "a listed Session's directory has no cleanup date")
 	require.Equal(t, int64(4096), fix.Size.Value())
 
 	// Two Sessions are deleted in kagent, one of them borrowing from the
@@ -302,7 +302,7 @@ func TestSessionDirectoriesAreCleanedUp(t *testing.T) {
 	require.Equal(t, v1alpha1.TriggerDeletion, ws.Status.ActiveSync.Trigger)
 	l.runJob()
 	ws = l.workspace()
-	require.Len(t, ws.Status.Sessions, 1)
+	require.Len(t, ws.Status.SessionDirectories, 1)
 	require.Equal(t, v1alpha1.ReasonDeleting, meta.FindStatusCondition(ws.Status.Conditions, v1alpha1.ConditionSynced).Reason)
 	require.Equal(t, DefaultSessionPoll, l.reconcile(), "the kept directory's Session is looked for within the poll")
 	l.advance(2 * labWindow)
