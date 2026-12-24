@@ -49,7 +49,7 @@ func (c *Controller) cleanup(ctx context.Context, ws *v1alpha1.Workspace) (*mirr
 		c.log.Warn("session directories not cleaned up: kagent's listing failed", "workspace", ws.Name, "error", err)
 		return nil, sessionsCleanedUp(ws, metav1.ConditionFalse, v1alpha1.ReasonKagentUnavailable, "no session directory is cleaned up: "+err.Error()), nil
 	}
-	out := &mirror.Cleanup{AfterSeconds: int64(c.sessionCleanupAfter / time.Second), Sessions: map[string]mirror.Session{}}
+	out := &mirror.Cleanup{AfterSeconds: int64(c.unknownSessionCleanupAfter / time.Second), Sessions: map[string]mirror.Session{}}
 	for _, s := range sessions {
 		if s.Driver != ref.Driver || s.Handle != ref.Handle {
 			continue

@@ -331,10 +331,13 @@ Sessions kagent lists:
   `kagent.address`), as its own ServiceAccount with a projected token for
   kagent's audience (`--kagent-token-file`), keeps those whose workspace
   volume is this workspace's (by CSI driver and handle) and hands them, with
-  the window `--sessions-cleanup-after` (the chart's
-  `sessions.cleanupAfter`, 336h), to the Job in its selection.
+  the window `--sessions-unknown-cleanup-after` (the chart's
+  `sessions.unknownCleanupAfter`, 336h), to the Job in its selection.
 - **What goes when.** A directory stays as long as kagent lists its
-  Session, however long ago its last turn was. A Session kagent listed at
+  Session, however long ago its last turn was: kagent alone decides how long
+  an idle Session lives (`config.sessions.idleTtl` in its chart). With `0s`
+  it expires none, and a directory stays until someone deletes its Session.
+  A Session kagent listed at
   the previous sync and no longer lists was deleted: its directory goes at
   once. A directory whose Session kagent does not know goes the window after
   the sync that first found it. A directory is renamed aside before it is

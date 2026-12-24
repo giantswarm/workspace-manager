@@ -7,6 +7,30 @@ A section is headed with the version that ships it (`## 0.17.0 — <title>`).
 A pull request that adds notes heads them `## Next — <title>`; the release
 renames each `Next` to its version.
 
+## Next — kagent 2.0, and a directory lives as long as its Session
+
+The manager lists Sessions on `kagent.api.v1`, which only kagent 2.0 serves.
+
+- **Upgrade together with kagent 2.0.** Against kagent 1.x every listing
+  fails: no session directory is deleted, `SessionsCleanedUp` reads
+  `KagentUnavailable`, and a deleted workspace keeps its volume until kagent
+  2.0 answers.
+- **Check kagent's idle TTL.** A listed Session's directory no longer goes a
+  window after its last turn; it stays until kagent deletes the Session.
+  `config.sessions.idleTtl` in kagent's chart is now the only limit, and `0s`
+  keeps every directory until its Session is deleted by hand.
+- **Rename the cleanup window.** It applies only to a directory whose Session
+  kagent does not know. The schema refuses the old key.
+
+  | Old | New |
+  |---|---|
+  | `sessions.cleanupAfter` | `sessions.unknownCleanupAfter` |
+  | `--sessions-cleanup-after` | `--sessions-unknown-cleanup-after` |
+  | `WORKSPACE_MANAGER_SESSIONS_CLEANUP_AFTER` | `WORKSPACE_MANAGER_SESSIONS_UNKNOWN_CLEANUP_AFTER` |
+
+- **`lastTurn` is gone** from `status.sessions[]` and from `get_workspace`'s
+  `sessionDirectories`. `cleanupAfter` is set only with `unknown: true`.
+
 ## Next — the GitHub callback takes the provider name
 
 The GitHub connect flow and its callback move from

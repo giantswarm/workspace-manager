@@ -82,11 +82,11 @@ func newCleanupLab(t *testing.T) *cleanupLab {
 	t.Cleanup(func() { _ = sessions.Close() })
 	l.c = New(Config{
 		Dynamic: dyn, Core: core, Namespace: testNamespace, StorageClass: testClass, Resync: 10 * time.Minute,
-		SessionCleanupAfter: labWindow,
-		Sessions:            sessions,
-		Listings:            &listings{items: map[string][]provider.Item{}},
-		Instances:           []provider.Instance{{Name: testProvider, KindName: "stub", Kind: stubKind{}}},
-		SyncServiceAccount:  "workspace-manager-sync", SyncImage: "gsoci.azurecr.io/giantswarm/workspace-manager:test",
+		UnknownSessionCleanupAfter: labWindow,
+		Sessions:                   sessions,
+		Listings:                   &listings{items: map[string][]provider.Item{}},
+		Instances:                  []provider.Instance{{Name: testProvider, KindName: "stub", Kind: stubKind{}}},
+		SyncServiceAccount:         "workspace-manager-sync", SyncImage: "gsoci.azurecr.io/giantswarm/workspace-manager:test",
 		Now:    l.clock,
 		Logger: slog.New(slog.NewTextHandler(l.logs, nil)),
 	})

@@ -393,7 +393,7 @@ func TestARequestRunsADeletingWorkspacesCycleNow(t *testing.T) {
 	assert.True(t, sel.Stopped)
 	assert.Empty(t, sel.Repositories)
 	require.NotNil(t, sel.Cleanup)
-	assert.Equal(t, int64(DefaultSessionCleanupAfter/time.Second), sel.Cleanup.AfterSeconds, "the window holds")
+	assert.Equal(t, int64(DefaultUnknownSessionCleanupAfter/time.Second), sel.Cleanup.AfterSeconds, "the window holds")
 	assert.True(t, sel.Cleanup.Deleted, "a directory whose Session kagent does not list goes at once")
 	f.finishCycle(ws, f.clock(), directory("u", false))
 	assert.Positive(t, f.reconcile("platform"))

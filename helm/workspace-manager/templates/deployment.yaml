@@ -87,7 +87,7 @@ spec:
             {{- end }}
             - --sync-cycle={{ .Values.sync.cycle }}
             - --sync-refresh-after={{ .Values.sync.refreshAfter }}
-            - --sessions-cleanup-after={{ .Values.sessions.cleanupAfter }}
+            - --sessions-unknown-cleanup-after={{ .Values.sessions.unknownCleanupAfter }}
             - --sessions-poll={{ .Values.sessions.poll }}
             {{- with .Values.kagent.address }}
             - --kagent-address={{ . }}

@@ -97,12 +97,12 @@ generate: ## Generate the API's deepcopy functions and the CRD the chart ships f
 verify-generate: generate ## Fail when the generated API files differ from api/.
 	git diff --exit-code -- api $(CRD_DIR)
 
-# Commit of giantswarm/kagent-upstream the kagent.api.v1 protos under
-# hack/kagent-proto/ are copied from. Bump it, run `make
+# Commit of giantswarm/kagent-upstream (tag v2.0.0-rc.2) the kagent.api.v1
+# protos under hack/kagent-proto/ are copied from. Bump it, run `make
 # generate-kagent`, and commit hack/kagent-proto/ and internal/kagent/gen/
 # together.
 KAGENT_PROTO_REPO ?= https://github.com/giantswarm/kagent-upstream.git
-KAGENT_PROTO_COMMIT ?= a76f7e3195963b5ca38d0aa0d61e570688399d96
+KAGENT_PROTO_COMMIT ?= fad53e18d61821c7a4f0f968c361a1ffeb761318
 KAGENT_PROTO_FILES := common runtime sessions
 
 .PHONY: generate-kagent

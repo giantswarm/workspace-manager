@@ -51,7 +51,7 @@ tests:
           content: --sync-cycle=1h
       - contains:
           path: spec.template.spec.containers[0].args
-          content: --sessions-cleanup-after=168h
+          content: --sessions-unknown-cleanup-after=168h
       - contains:
           path: spec.template.spec.containers[0].args
           content: --sizing-factor=2
