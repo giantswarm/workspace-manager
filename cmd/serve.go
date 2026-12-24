@@ -84,6 +84,7 @@ type serveOptions struct {
 	sessionPoll         time.Duration
 	kagentAddress       string
 	kagentTokenFile     string
+	kagentCAFile        string
 	sizingFactor        float64
 	sizingHeadroom      string
 	sizingHeadroomShare float64
@@ -152,6 +153,7 @@ environment variable named next to it; flags win over the environment.`,
 	f.DurationVar(&o.sessionPoll, "sessions-poll", envDuration("WORKSPACE_MANAGER_SESSIONS_POLL", controller.DefaultSessionPoll), "How often kagent's Sessions are listed for one deleted since the last sync, whose directory then goes at once in a cleanup-only sync Job, a Go duration; one listing serves every workspace (WORKSPACE_MANAGER_SESSIONS_POLL)")
 	f.StringVar(&o.kagentAddress, "kagent-address", envOr("WORKSPACE_MANAGER_KAGENT_ADDRESS", ""), "The kagent controller's gRPC API, grpc://host:port or grpcs://host[:port], whose Session listing the session directories' cleanup works from; empty cleans up no session directory, and a deleted workspace keeps its volume (WORKSPACE_MANAGER_KAGENT_ADDRESS)")
 	f.StringVar(&o.kagentTokenFile, "kagent-token-file", envOr("WORKSPACE_MANAGER_KAGENT_TOKEN_FILE", ""), "File with the token the manager calls kagent with, read per call: a projected ServiceAccount token for kagent's audience; empty sends none (WORKSPACE_MANAGER_KAGENT_TOKEN_FILE)")
+	f.StringVar(&o.kagentCAFile, "kagent-ca-file", envOr("WORKSPACE_MANAGER_KAGENT_CA_FILE", ""), "PEM CA bundle that alone verifies a grpcs:// --kagent-address, read per TLS handshake; empty uses the system's roots (WORKSPACE_MANAGER_KAGENT_CA_FILE)")
 	f.Float64Var(&o.sizingFactor, "sizing-factor", envFloat("WORKSPACE_MANAGER_SIZING_FACTOR", controller.DefaultSizing.Factor), "What a repository not yet mirrored counts towards its workspace volume's need: this factor, at least 1, times the size its provider reports; a mirrored one counts its measured size (WORKSPACE_MANAGER_SIZING_FACTOR)")
 	f.StringVar(&o.sizingHeadroom, "sizing-headroom", envOr("WORKSPACE_MANAGER_SIZING_HEADROOM", controller.DefaultSizing.HeadroomFloor.String()), "The least headroom a workspace volume keeps over its need, a Kubernetes quantity; the headroom is the larger of this, the headroom share of the need and the Workspace's own spec.sizing.headroom (WORKSPACE_MANAGER_SIZING_HEADROOM)")
 	f.Float64Var(&o.sizingHeadroomShare, "sizing-headroom-share", envFloat("WORKSPACE_MANAGER_SIZING_HEADROOM_SHARE", controller.DefaultSizing.HeadroomShare), "The headroom as a share of a workspace volume's need, 0.5 for half of it; the larger of it and --sizing-headroom applies (WORKSPACE_MANAGER_SIZING_HEADROOM_SHARE)")
@@ -272,7 +274,7 @@ func runServe(ctx context.Context, o *serveOptions) error {
 	// The session directories' cleanup works from kagent's Session listing;
 	// without it, no directory is cleaned up.
 	if o.kagentAddress != "" {
-		sessions, err := kagent.Dial(o.kagentAddress, o.kagentTokenFile)
+		sessions, err := kagent.Dial(o.kagentAddress, o.kagentTokenFile, o.kagentCAFile)
 		if err != nil {
 			return err
 		}

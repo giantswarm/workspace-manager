@@ -54,6 +54,9 @@ Manages the Agent Platform's workspaces, the sources agent sessions work on and 
 | sessions.poll | string | `"30s"` | How often the manager lists kagent's Sessions for one deleted since the last sync, a Go duration: its directory then goes at once, in a sync Job that fetches nothing. One listing serves every workspace; only a workspace with session directories looks. The regular sync cleans up too, and catches what this misses. Passed to `serve` as its `sessions-poll` flag. |
 | kagent.address | string | `""` | The kagent controller's gRPC API, `grpc://host:port` (in-cluster h2c) or `grpcs://host[:port]`, which the controller lists the Sessions from (`SessionService/ListSessions` over all creators) for the session directories' cleanup. Empty cleans up no session directory, and a deleted workspace keeps its volume. Passed to `serve` as its `kagent-address` flag. |
 | kagent.tokenAudience | string | `"kagent"` | The audience of the projected ServiceAccount token the manager calls kagent with, mounted only with `address`. |
+| kagent.certificateAuthority.clusterTrustBundle.name | string | `""` | The bundle by its name; not with `signerName`. |
+| kagent.certificateAuthority.clusterTrustBundle.signerName | string | `""` | Every bundle of this signer that `labelSelector` matches. |
+| kagent.certificateAuthority.clusterTrustBundle.labelSelector | object | `{}` | Label selector of the signer's bundles, required with `signerName` (Kubernetes selects none without it). |
 | kagent.namespace | string | `"kagent"` | The namespace kagent's API runs in, which the NetworkPolicy lets the manager reach with `address`. |
 | kagent.port | int | `8083` | The port kagent's API listens on, which the NetworkPolicy lets the manager reach with `address`. |
 | crds.install | bool | `true` | Install the `Workspace` CRD (`workspaces.workspace-manager.giantswarm.io`). Kept on uninstall, so removing the chart never deletes a workspace. |

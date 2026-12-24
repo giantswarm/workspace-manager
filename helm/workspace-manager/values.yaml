@@ -190,6 +190,18 @@ kagent:
   # -- The audience of the projected ServiceAccount token the manager calls
   # kagent with, mounted only with `address`.
   tokenAudience: kagent
+  certificateAuthority:
+    # The ClusterTrustBundle whose CAs alone verify a `grpcs://` `address`,
+    # passed to `serve` as its `kagent-ca-file` flag. Without a `name` or a
+    # `signerName` the system's roots verify it.
+    clusterTrustBundle:
+      # -- The bundle by its name; not with `signerName`.
+      name: ""
+      # -- Every bundle of this signer that `labelSelector` matches.
+      signerName: ""
+      # -- Label selector of the signer's bundles, required with `signerName`
+      # (Kubernetes selects none without it).
+      labelSelector: {}  # @schema additionalProperties: true
   # -- The namespace kagent's API runs in, which the NetworkPolicy lets the
   # manager reach with `address`.
   namespace: kagent

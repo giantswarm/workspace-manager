@@ -77,7 +77,7 @@ func newCleanupLab(t *testing.T) *cleanupLab {
 	require.NoError(t, err)
 
 	l := &cleanupLab{t: t, ctx: ctx, core: core, dyn: dyn, kagent: kagenttest.New(t), volume: t.TempDir(), logs: &bytes.Buffer{}, now: testNow}
-	sessions, err := kagent.Dial(l.kagent.Target, "")
+	sessions, err := kagent.Dial(l.kagent.Target, "", "")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = sessions.Close() })
 	l.c = New(Config{

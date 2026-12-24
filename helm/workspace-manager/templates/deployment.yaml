@@ -15,6 +15,9 @@
 {{- fail "githubOAuth with Valkey requires a dedicated oauth.storage.valkey username, keyPrefix and password Secret" -}}
 {{- end -}}
 {{- end -}}
+{{- $kagentCA := .Values.kagent.certificateAuthority.clusterTrustBundle -}}
+{{- if not (or $kagentCA.name $kagentCA.signerName) }}{{ $kagentCA = false }}{{ end }}
+{{- if and $kagentCA $kagentCA.name $kagentCA.signerName }}{{ fail "kagent.certificateAuthority.clusterTrustBundle takes a name or a signerName, not both" }}{{ end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -92,6 +95,9 @@ spec:
             {{- with .Values.kagent.address }}
             - --kagent-address={{ . }}
             - --kagent-token-file=/var/run/secrets/workspace-manager/kagent/token
+            {{- if $kagentCA }}
+            - --kagent-ca-file=/etc/workspace-manager/kagent-ca/ca.crt
+            {{- end }}
             {{- end }}
             - --sizing-factor={{ .Values.storage.sizing.factor }}
             - --sizing-headroom={{ .Values.storage.sizing.headroom }}
@@ -339,6 +345,11 @@ spec:
             - name: kagent-token
               mountPath: /var/run/secrets/workspace-manager/kagent
               readOnly: true
+            {{- if $kagentCA }}
+            - name: kagent-ca
+              mountPath: /etc/workspace-manager/kagent-ca
+              readOnly: true
+            {{- end }}
             {{- end }}
       volumes:
         {{- if $githubEnabled }}
@@ -413,6 +424,22 @@ spec:
                   audience: {{ .Values.kagent.tokenAudience }}
                   expirationSeconds: 3600
                   path: token
+        {{- if $kagentCA }}
+        - name: kagent-ca
+          projected:
+            sources:
+              - clusterTrustBundle:
+                  {{- with $kagentCA }}
+                  {{- if .name }}
+                  name: {{ .name }}
+                  {{- else }}
+                  signerName: {{ .signerName }}
+                  labelSelector:
+                    {{- toYaml (required "kagent.certificateAuthority.clusterTrustBundle.signerName needs a labelSelector" .labelSelector) | nindent 20 }}
+                  {{- end }}
+                  {{- end }}
+                  path: ca.crt
+        {{- end }}
         {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
