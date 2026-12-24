@@ -329,7 +329,9 @@ Sessions kagent lists:
   Sessions from kagent's API (`SessionService/ListSessions` with
   `all_creators`, walked to the end; `--kagent-address`, the chart's
   `kagent.address`), as its own ServiceAccount with a projected token for
-  kagent's audience (`--kagent-token-file`), keeps those whose workspace
+  kagent's audience (`--kagent-token-file`), over TLS with a `grpcs://`
+  address (for a private CA, `--kagent-ca-file`, the chart's
+  `kagent.certificateAuthority.clusterTrustBundle`), keeps those whose workspace
   volume is this workspace's (by CSI driver and handle) and hands them, with
   the window `--sessions-unknown-ttl` (the chart's
   `sessions.unknownTtl`, 336h), to the Job in its selection.

@@ -22,7 +22,7 @@ func TestSessionsWalksEveryPage(t *testing.T) {
 	token := filepath.Join(t.TempDir(), "token")
 	require.NoError(t, os.WriteFile(token, []byte("sa-token\n"), 0o600))
 
-	c, err := kagent.Dial(srv.Target, token)
+	c, err := kagent.Dial(srv.Target, token, "")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = c.Close() })
 	got, err := c.Sessions(context.Background())
@@ -44,7 +44,7 @@ func TestSessionsWalksEveryPage(t *testing.T) {
 func TestSessionsFailsWhole(t *testing.T) {
 	srv := kagenttest.New(t)
 	srv.Fail(status.Error(codes.Unavailable, "down"))
-	c, err := kagent.Dial(srv.Target, "")
+	c, err := kagent.Dial(srv.Target, "", "")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = c.Close() })
 	_, err = c.Sessions(context.Background())
@@ -52,7 +52,7 @@ func TestSessionsFailsWhole(t *testing.T) {
 
 	empty := filepath.Join(t.TempDir(), "token")
 	require.NoError(t, os.WriteFile(empty, nil, 0o600))
-	c2, err := kagent.Dial(srv.Target, empty)
+	c2, err := kagent.Dial(srv.Target, empty, "")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = c2.Close() })
 	_, err = c2.Sessions(context.Background())

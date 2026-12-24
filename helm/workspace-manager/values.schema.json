@@ -1816,6 +1816,31 @@
                     "type": "string",
                     "description": "The kagent controller's gRPC API, `grpc://host:port` (in-cluster h2c) or `grpcs://host[:port]`, which the controller lists the Sessions from (`SessionService/ListSessions` over all creators) for the session directories' cleanup. Empty cleans up no session directory, and a deleted workspace keeps its volume. Passed to `serve` as its `kagent-address` flag."
                 },
+                "certificateAuthority": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "clusterTrustBundle": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "labelSelector": {
+                                    "type": "object",
+                                    "description": "Label selector of the signer's bundles, required with `signerName` (Kubernetes selects none without it).",
+                                    "additionalProperties": true
+                                },
+                                "name": {
+                                    "type": "string",
+                                    "description": "The bundle by its name; not with `signerName`."
+                                },
+                                "signerName": {
+                                    "type": "string",
+                                    "description": "Every bundle of this signer that `labelSelector` matches."
+                                }
+                            }
+                        }
+                    }
+                },
                 "namespace": {
                     "type": "string",
                     "description": "The namespace kagent's API runs in, which the NetworkPolicy lets the manager reach with `address`."
