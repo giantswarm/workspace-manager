@@ -15,7 +15,7 @@ Manages the Agent Platform's workspaces, the sources agent sessions work on and 
 
 | Repository | Name | Version |
 |------------|------|---------|
-| oci://gsoci.azurecr.io/charts/giantswarm | helm-mcp-lib | 0.15.0 |
+| oci://gsoci.azurecr.io/charts/giantswarm | helm-mcp-lib | 0.15.2 |
 
 ## Values
 
