@@ -1,4 +1,0 @@
-CVE-2026-84445 until=2026-11-30 # google.golang.org/grpc@v1.84.0: false match, the fix (GHSA-2v4p-qf9q-27wj) is in v1.84.0, the newest release; tracked in https://github.com/giantswarm/workspace-manager/issues/45
-# CVE-2026-108859: mcp-go through v1.2.1 (the latest) reads a Streamable HTTP POST body whole; the MCP route is bounded at 1 MiB meanwhile.
-# Tracked in https://github.com/giantswarm/workspace-manager/issues/52; remove by 2026-11-12.
-CVE-2026-108859 until=2026-11-12 # github.com/mark3labs/mcp-go@v1.2.1
