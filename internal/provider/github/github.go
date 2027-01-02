@@ -22,7 +22,7 @@ import (
 
 	"github.com/giantswarm/gitops-commit/forge"
 	forgegithub "github.com/giantswarm/gitops-commit/forge/github"
-	gogithub "github.com/google/go-github/v93/github"
+	gogithub "github.com/google/go-github/v94/github"
 	"golang.org/x/oauth2"
 	"golang.org/x/sync/errgroup"
 
